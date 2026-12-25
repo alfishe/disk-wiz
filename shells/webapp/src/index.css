@@ -1,0 +1,60 @@
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+:root {
+  /* Dark theme defaults – overridden at runtime via rootStyle inline vars */
+  --bg0: #0b0c11; --bg1: #101118; --bg2: #0e0f16;
+  --canvas: #090a0f; --inset: #0b0c11;
+  --bd: #1d1f29; --bd2: #20222c; --bdsoft: #16171f; --div: #23252f;
+  --tx-hi: #eef0f7; --tx: #e7e9f2; --tx-num: #cdd2e2;
+  --tx-mid: #9095a6; --tx-lo: #868b9c; --tx-dim: #80859a;
+  --track: #1a1c26; --dot: #34374a; --chip: #1a1c26;
+  --pos: #34d399; --neg: #ff6b7e; --warn: #f6c66b;
+  --ac: #5b7cff; --ac2: #8a9bff; --ac-rgb: 91, 124, 255;
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg0);
+  font-family: 'Hanken Grotesk', system-ui, sans-serif;
+  color: var(--tx);
+}
+
+#root {
+  height: 100%;
+}
+
+::selection { background: rgba(var(--ac-rgb), 0.30); }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--bd2); border-radius: 6px; border: 2px solid var(--bg1); }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+
+@keyframes dw-scan {
+  0%   { transform: translateY(-160px); }
+  100% { transform: translateY(120%); }
+}
+@keyframes dw-spin  { to { transform: rotate(360deg); } }
+@keyframes dw-pulse {
+  0%, 100% { opacity: 0.4; }
+  50%       { opacity: 1; }
+}
+
+.hover-bg:hover {
+  background: var(--div) !important;
+}
+
+/* Where the keys go. Not shown for the mouse. */
+:focus-visible { outline: 2px solid var(--ac2); outline-offset: -2px; }
+
+/* The tiles of the maps (components/MapTiles.tsx). */
+.tile { cursor: pointer; }
+.tile:hover > rect { filter: brightness(1.35); stroke: rgba(255, 255, 255, 0.6); stroke-width: 1px; }

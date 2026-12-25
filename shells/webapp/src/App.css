@@ -1,0 +1,63 @@
+.app {
+  padding: 2rem;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.app h1 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin: 0 0 1.5rem;
+}
+
+.scan-row {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.scan-row input {
+  flex: 1;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #d1d1d6;
+  border-radius: 6px;
+  font-size: 0.875rem;
+  outline: none;
+}
+
+.scan-row input:focus {
+  border-color: #007aff;
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15);
+}
+
+.scan-row button {
+  padding: 0.5rem 1.25rem;
+  border: none;
+  border-radius: 6px;
+  background: #007aff;
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.scan-row button:hover {
+  background: #0066d6;
+}
+
+.scan-row button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.output {
+  white-space: pre;
+  background: #f4f4f5;
+  padding: 1rem;
+  border-radius: 8px;
+  font-family: ui-monospace, "SF Mono", "Cascadia Code", "Segoe UI Mono",
+    Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: #3a3a3c;
+}

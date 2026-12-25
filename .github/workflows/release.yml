@@ -1,0 +1,170 @@
+# Builds the packages of every system and starts each of them once. A tag vX.Y.Z also creates a draft release, which
+# a person publishes. Started by hand, it only builds and starts.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag matches the version of the program and has release notes
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' shells/tauri/src-tauri/Cargo.toml | head -n 1)
+          echo "Version: $version, tag: $GITHUB_REF_NAME"
+          [ "$GITHUB_REF_NAME" = "v$version" ]
+          grep -q "VERSION $version)" CMakeLists.txt
+          test -s ".github/release-notes/$GITHUB_REF_NAME.md"
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS-arm64, os: macos-latest, bundles: dmg }
+          - { name: macOS-x86_64, os: macos-15-intel, bundles: dmg }
+          # The oldest supported system: the packages do not run on older ones than this.
+          - { name: Linux-x86_64, os: ubuntu-22.04, bundles: 'deb,appimage' }
+          - { name: Linux-arm64, os: ubuntu-22.04-arm, bundles: 'deb,appimage' }
+          - { name: Windows-x86_64, os: windows-latest, bundles: nsis }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: shells/webapp/package-lock.json
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-12 libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev xdg-utils file xvfb dbus-x11
+          echo "CC=gcc-12" >> "$GITHUB_ENV"
+          echo "CXX=g++-12" >> "$GITHUB_ENV"
+      # The programs need no runtime of Visual C++ to be installed.
+      - if: runner.os == 'Windows'
+        run: |
+          echo "CMAKE_EXTRA=-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+      - run: rustup toolchain install stable --profile minimal
+
+      - name: The engine, the command line and the MCP bridge
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release $CMAKE_EXTRA
+          cmake --build build --config Release -j 4
+          bin=build/out; mkdir -p "$bin"
+          find build/cli build/bridge -maxdepth 2 -type f \( -name 'wtng-cli' -o -name 'wtng-cli.exe' -o -name 'wtng-mcp-bridge' -o -name 'wtng-mcp-bridge.exe' \) -exec cp {} "$bin/" \;
+          ls -l "$bin"
+
+      - name: The command line answers
+        run: |
+          export HOME="$PWD/build/home" LOCALAPPDATA="$PWD/build/home" WTNG_STATE_DIR="$PWD/build/home/state"
+          mkdir -p "$HOME"
+          build/out/wtng-cli volumes
+          build/out/wtng-cli "$PWD/core" --top 3
+          build/out/wtng-cli serve --help
+          build/out/wtng-mcp-bridge --help
+
+      - name: The window, as a package
+        working-directory: shells/tauri
+        run: |
+          npm ci --prefix ../webapp
+          npm ci
+          WTNG_LIB_DIR="$GITHUB_WORKSPACE/build/capi" npm run build -- --ci --bundles ${{ matrix.bundles }} -- --locked
+
+      - name: The packages, under the names of the release
+        run: |
+          mkdir packages
+          name=${{ matrix.name }}
+          bundle=shells/tauri/src-tauri/target/release/bundle
+          for f in $(find "$bundle" -maxdepth 2 -type f \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.AppImage' \)); do
+            case "$f" in
+              *.dmg) cp "$f" "packages/DiskWiz-$name.dmg" ;;
+              *-setup.exe) cp "$f" "packages/DiskWiz-$name-setup.exe" ;;
+              *.deb) cp "$f" "packages/DiskWiz-$name.deb" ;;
+              *.AppImage) cp "$f" "packages/DiskWiz-$name.AppImage" ;;
+            esac
+          done
+          cli="diskwiz-cli-$name"
+          mkdir "$cli"
+          cp build/out/* LICENSE README.md "$cli/"
+          if [ "$RUNNER_OS" = Windows ]; then 7z a "packages/$cli.zip" "$cli" > /dev/null
+          else tar -czf "packages/$cli.tar.gz" "$cli"; fi
+          ls -l packages
+
+      # Built is not started: a library that is not found or a page that is not in the package show only then. With
+      # WTNG_STARTED_FILE set the program writes there when its page has asked the engine, and exits.
+      - name: Every package starts
+        run: |
+          export WTNG_STARTED_FILE="$PWD/build/started" WTNG_STATE_DIR="$PWD/build/home/state"
+          started() {
+            rm -f "$WTNG_STARTED_FILE"
+            "$@" > build/start.log 2>&1 &
+            pid=$!
+            for i in $(seq 1 240); do
+              [ -s "$WTNG_STARTED_FILE" ] && break
+              kill -0 "$pid" 2>/dev/null || break
+              sleep 0.5
+            done
+            if [ -s "$WTNG_STARTED_FILE" ]; then echo "started: $*"; kill "$pid" 2>/dev/null || true; return 0; fi
+            kill "$pid" 2>/dev/null || true
+            echo "error: did not get to ask the engine: $*"; tail -30 build/start.log; return 1
+          }
+          case "$RUNNER_OS" in
+            macOS)
+              hdiutil attach -nobrowse -mountpoint build/dmg packages/*.dmg
+              cp -R build/dmg/DiskWiz.app build/DiskWiz.app
+              hdiutil detach build/dmg
+              codesign --verify --deep build/DiskWiz.app
+              started build/DiskWiz.app/Contents/MacOS/diskwiz ;;
+            Linux)
+              sudo apt-get install -y ./packages/*.deb
+              started xvfb-run -a dbus-run-session -- diskwiz
+              chmod +x packages/*.AppImage
+              started xvfb-run -a dbus-run-session -- packages/*.AppImage --appimage-extract-and-run ;;
+            Windows)
+              setup=$(cygpath -w "$(ls packages/*-setup.exe)")
+              powershell -Command "Start-Process -Wait -FilePath '$setup' -ArgumentList '/S'"
+              started "$LOCALAPPDATA/DiskWiz/diskwiz.exe" ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.name }}
+          path: packages/
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          path: packages
+          merge-multiple: true
+      - run: sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+        working-directory: packages
+      - run: gh release create "$GITHUB_REF_NAME" packages/* --draft --verify-tag --notes-file ".github/release-notes/$GITHUB_REF_NAME.md" --title "DiskWiz $GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

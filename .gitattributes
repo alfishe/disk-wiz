@@ -1,0 +1,86 @@
+# Line endings and file handling, so that a checkout on Windows, macOS and Linux gives the
+# same bytes and a diff never shows a line-ending change.
+#
+# Rule: text is stored with LF and checked out with LF on every OS. Only the files Windows
+# itself requires in CRLF (cmd batch files) are checked out with CRLF. Binaries are never
+# touched. If you add a file type, add it here rather than relying on autocrlf.
+#
+# After editing this file run `git add --renormalize .` and look at what it changes.
+
+# Everything git can tell is text: LF in the repository and in the working tree.
+*               text=auto eol=lf
+
+# Source and docs, named so the rule does not depend on git's content guess.
+*.c             text eol=lf diff=cpp
+*.h             text eol=lf diff=cpp
+*.cpp           text eol=lf diff=cpp
+*.hpp           text eol=lf diff=cpp
+*.rs            text eol=lf diff=rust
+*.py            text eol=lf diff=python
+*.ts            text eol=lf
+*.tsx           text eol=lf
+*.js            text eol=lf
+*.mjs           text eol=lf
+*.css           text eol=lf diff=css
+*.html          text eol=lf diff=html
+*.md            text eol=lf diff=markdown
+*.txt           text eol=lf
+*.cmake         text eol=lf
+CMakeLists.txt  text eol=lf
+*.toml          text eol=lf
+*.json          text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
+*.svg           text eol=lf
+*.supp          text eol=lf
+*.env           text eol=lf
+.gitignore      text eol=lf
+.gitattributes  text eol=lf
+.editorconfig   text eol=lf
+
+# Shell scripts must be LF or the shebang line breaks; Windows scripts are CRLF.
+*.sh            text eol=lf
+*.bat           text eol=crlf
+*.cmd           text eol=crlf
+*.ps1           text eol=crlf
+
+# Generated lock files: keep them text, but do not drown diffs and merges in them.
+package-lock.json   text eol=lf -diff linguist-generated
+Cargo.lock          text eol=lf -diff linguist-generated
+
+# Binary: never converted, never diffed as text.
+*.png           binary
+*.jpg           binary
+*.jpeg          binary
+*.gif           binary
+*.ico           binary
+*.icns          binary
+*.woff          binary
+*.woff2         binary
+*.ttf           binary
+*.otf           binary
+*.pdf           binary
+*.zip           binary
+*.gz            binary
+*.tgz           binary
+*.7z            binary
+*.dll           binary
+*.exe           binary
+*.lib           binary
+*.pdb           binary
+*.so            binary
+*.dylib         binary
+*.a             binary
+*.o             binary
+*.wtc           binary
+*.vhd           binary
+*.vhdx          binary
+
+# Keep exported archives free of local-only files.
+.gitattributes  export-ignore
+.gitignore      export-ignore
+
+# Vendored sources keep the bytes upstream has, so that they can be compared with a release.
+3rdparty/uWebSockets/**  -text linguist-vendored
+3rdparty/libuv/**        -text linguist-vendored
+3rdparty/nlohmann-json/** -text linguist-vendored

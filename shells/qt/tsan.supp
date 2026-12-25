@@ -1,0 +1,4 @@
+# Qt is not built with ThreadSanitizer, so it cannot see the synchronisation inside Qt's own
+# thread pool. Only what these libraries do themselves is ignored; races in this code are still found.
+called_from_lib:libQt6Gui.so
+called_from_lib:libQt6Core.so

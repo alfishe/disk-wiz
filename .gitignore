@@ -1,0 +1,27 @@
+# Build output
+build/
+out/
+cmake-build-*/
+
+# Webapp (React + Vite)
+shells/webapp/node_modules/
+shells/webapp/dist/
+
+# Tauri / Node
+shells/tauri/node_modules/
+shells/tauri/src-tauri/target/
+shells/tauri/src-tauri/libs/
+shells/tauri/src-tauri/gen/schemas/
+
+# IDE / OS cruft
+.vs/
+.idea/
+*.user
+.DS_Store
+Thumbs.db
+__pycache__/
+.claude
+Testing/
+
+# Temporary files of any kind
+/scratch/

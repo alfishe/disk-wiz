@@ -1,0 +1,11 @@
+{
+  /* perf.mjs is plain JavaScript: checked for wrong names, properties and arguments, without annotations. */
+  "extends": "./tsconfig.test.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.perf.tsbuildinfo",
+    "allowJs": true,
+    "checkJs": true,
+    "strict": false
+  },
+  "include": ["perf"]
+}
