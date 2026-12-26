@@ -5,7 +5,7 @@ For people, in a window. For AI agents, over MCP, in one call.
 
 ![What took the space](assets/what-took-the-space.png)
 
-*The first screen of the window, here with sample data.*
+*The first screen of the window. All pictures here show a made-up disk.*
 
 A disk analyzer shows what is large. That does not help when a disk fills up overnight: the largest folders are the
 same as a month ago, and what filled the disk is fifty thousand small files in places nobody looks at. Package caches,
@@ -29,6 +29,22 @@ DiskWiz answers the question about the **change**:
 It runs on **macOS, Linux and Windows** with a scanner of its own for each (the NTFS file table on Windows, fast
 walkers on macOS and Linux), and brings an earlier scan up to date from the change journal of the system (FSEvents,
 the USN journal) instead of reading the disk again.
+
+## From the sum down to the file
+
+**Open a folder, and the next one.** Every level says how much is new in it and how much changed. The panel below tells
+in words what the selected row is, where most of it lies and what happened to it.
+
+![Folders opened level by level, and what the selected one is](assets/folders.png)
+
+**Insights** sort the whole disk by kind of data, age, extension and size, with a treemap below.
+
+![Insights: by category, age, extension and size](assets/insights.png)
+
+**Click a row, and its files are listed**, the largest first. The list is a search that you can go on typing:
+`>=1gb age>1y`, `*.gguf`, `cat:caches`. One more click shows a file in Finder or Explorer.
+
+![The files behind a row of the insights](assets/insight-files.png)
 
 ## For AI agents
 
