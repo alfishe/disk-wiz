@@ -18,7 +18,7 @@ import { useRows } from './data/rows';
 import { dataProvider, USE_MOCK, NoSavedScan } from './data/provider';
 import { getMockSearchRows } from './data/mock';
 import { invoke } from '@tauri-apps/api/core';
-import { loadSettings, saveSettings } from './settings';
+import { OFFER_TRASH, loadSettings, saveSettings } from './settings';
 import { insightSearch } from './insights';
 import { folderOf, toAbsolutePath, getAgeGroupRank, getSizeBucketRank } from './paths';
 import { listen } from '@tauri-apps/api/event';
@@ -1835,7 +1835,7 @@ Modified: ${modifiedText}`,
                           key={vol?.root.path} ask={ask} epoch={dataEpoch} root={vol?.rootId ?? 0}
                           absolute={p => toAbsolutePath(p, vol?.root.path || '/', vol?.root.name || '')}
                           onFile={f => { void selectRealNode({ node_id: f.node, snapshot: f.snapshot }, true); st({ proView: 'tree' }); }}
-                          onTrash={f => vol && setTrashing({ volume: vol.root.path, nodeId: f.node, snapshot: f.snapshot, name: f.name, path: toAbsolutePath(f.path, vol.root.path, vol.root.name), sizeText: formatSize(f.size / 1024 ** 3), isFolder: false })}
+                          onTrash={!OFFER_TRASH ? undefined : f => vol && setTrashing({ volume: vol.root.path, nodeId: f.node, snapshot: f.snapshot, name: f.name, path: toAbsolutePath(f.path, vol.root.path, vol.root.name), sizeText: formatSize(f.size / 1024 ** 3), isFolder: false })}
                           onReveal={path => { invoke('show_in_folder', { path }).catch(e => toast('Error: ' + e)); }}
                           onCopy={path => { navigator.clipboard.writeText(path).then(() => toast('Path copied'), e => toast('Could not copy: ' + e)); }}
                         />
@@ -2027,7 +2027,7 @@ Modified: ${modifiedText}`,
             }
           }}
           onProps={() => st({ propsFile: S.ctx?.file as any ?? null, ctx: null })}
-          onTrash={USE_MOCK || !vol || S.ctx.file.full === vol.root.path ? undefined : () => {
+          onTrash={!OFFER_TRASH || USE_MOCK || !vol || S.ctx.file.full === vol.root.path ? undefined : () => {
             const f = S.ctx!.file;
             setTrashing({ volume: vol.root.path, nodeId: f.id, snapshot: f.snapshot, name: f.name, path: f.full ?? '', sizeText: formatSize(f.alloc), isFolder: !!f.isFolder });
             st({ ctx: null });

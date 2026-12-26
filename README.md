@@ -80,7 +80,7 @@ question.
 | What was deleted, what grew or shrank | `getGrowth` |
 | What is this file or folder, can it be made again | `getAbout` |
 | How much is old, huge or of one file type | `getInsights` |
-| Find files by name, size, age, kind, program | `findFiles` with `*.iso >1g added<6h cat:caches app:docker` |
+| Find files by name, size, age, kind, program | `findFiles` with `*.iso >1g added<6h cat:caches app:docker from:github.com` |
 | Why the sums are less than the disk has used | `getDisk`, `getTrash`, `getUnreadable` |
 
 The same API is plain HTTP and WebSocket with an OpenAPI description, on `127.0.0.1` only and behind a token:
@@ -137,13 +137,13 @@ Nothing runs in between; the scheduler of the system starts one short run a day.
 
 ## What it does not do
 
-- **It deletes nothing by itself, and agents cannot delete at all.** The server has no operation that changes a
-  file. The window opens a place in Finder or Explorer and can move a file to the trash when you ask it to.
+- **It deletes nothing.** The server has no operation that changes a file, and the window opens a place in Finder or
+  Explorer: what goes is up to you.
 - Systems do not record which process wrote a file. "Who" is told by the place and the name of a file, and the
   answers say so. A folder no rule knows is listed as such, not guessed.
 - Linux keeps no change journal between runs, so bringing a scan up to date there means reading the disk again
   (seconds for a few million files).
-- The history names single files from 100 MB; smaller files that were deleted show as "the folder shrank".
+- The history names single files from 10 MB; smaller files that were deleted show as "the folder shrank".
 
 ## Build from source
 

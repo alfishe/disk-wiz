@@ -2,6 +2,9 @@
 import { COLOR_BY, PRO_VIEWS, SORT, type AppState, type TreeSort } from './types';
 import { THEME_PALETTES } from './theme';
 
+/** Moving to the trash works and is tested, but is not offered until the scans and the reasons they give are proven. */
+export const OFFER_TRASH: boolean = false;
+
 const KEY = 'diskwiz';
 // 2: "What took the space" comes first. Before, the tree did, and was kept without anybody choosing it.
 const PAGES = 2;

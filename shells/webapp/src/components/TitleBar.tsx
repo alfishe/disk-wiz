@@ -69,11 +69,6 @@ const TitleBar: React.FC<Props> = ({
           }} />
         </div>
         <span style={{ fontWeight: 800, fontSize: 14, letterSpacing: '-0.02em', color: 'var(--tx-hi)' }}>DiskWiz</span>
-        <span style={{
-          fontFamily: "'JetBrains Mono',monospace", fontSize: 10, fontWeight: 600,
-          color: 'var(--ac)', border: '1px solid rgba(var(--ac-rgb),.4)',
-          borderRadius: 5, padding: '1px 5px', letterSpacing: '0.04em',
-        }}>NG</span>
       </div>
 
       <div style={{ flex: 1 }} />

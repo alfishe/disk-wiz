@@ -36,7 +36,7 @@ typedef struct wtng_scan_result {
     char     backend[32];   /* e.g. "ntfs-mft", "generic-walk", "cache" */
 } wtng_scan_result;
 
-/* Library version string, e.g. "0.1.0". */
+/* Library version string, e.g. "0.1.1". */
 WTNG_API const char* wtng_version(void);
 
 /* Create / destroy a session. Returns NULL on allocation failure. */
@@ -418,7 +418,7 @@ typedef struct wtng_spent_query {
 WTNG_API char* wtng_vm_spent(const wtng_viewmodel* vm, const wtng_spent_query* query);
 
 /* The same, and a file that was there before and changed counts with what it grew by, where the history has what
- * it took at the start of the period: single files from 100 MB, in the state that is nearest to `since` and not
+ * it took at the start of the period: single files from 10 MB, in the state that is nearest to `since` and not
  * after it.  A disk of a virtual machine that is written to every day is then not the largest entry of every day.
  * A file of that state that a program has put anew in its place since (an update) was there before too: it is not
  * new ("is_new" false) and counts with what it grew by.

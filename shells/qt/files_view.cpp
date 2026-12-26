@@ -172,7 +172,6 @@ void FilesView::menu(const QPoint& at) {
     m->addAction("Show in Folders", this, [this, inside] { emit fileActivated(inside); });
     m->addAction(show_in_file_manager_text(), this, [path] { show_in_file_manager(path); });
     m->addAction("Copy Path", this, [path] { QGuiApplication::clipboard()->setText(QString::fromStdU16String(path.u16string())); });
-    m->addSeparator();
-    m->addAction(QString::fromUtf8("Move to %1\u2026").arg(trash_name()), this, [this, inside] { emit trashAsked(inside); });
+    if (kOfferTrash) m->addAction(QString::fromUtf8("Move to %1\u2026").arg(trash_name()), this, [this, inside] { emit trashAsked(inside); });
     m->popup(list_->viewport()->mapToGlobal(at));
 }

@@ -28,6 +28,8 @@ inline const char* show_in_file_manager_text() {
     return "Show in File Manager";
 #endif
 }
+// Moving to the trash works and is tested, but is not offered until the scans and the reasons they give are proven.
+inline constexpr bool kOfferTrash = false;
 inline const char* trash_name() {
 #if defined(_WIN32)
     return "Recycle Bin";

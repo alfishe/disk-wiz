@@ -466,8 +466,7 @@ void MainWindow::tree_menu(const QPoint& at) {
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->addAction(show_in_file_manager_text(), this, [path] { show_in_file_manager(path); });
     menu->addAction("Copy Path", this, [path] { QGuiApplication::clipboard()->setText(QString::fromStdU16String(path.u16string())); });
-    menu->addSeparator();
-    menu->addAction(QString::fromUtf8("Move to %1\u2026").arg(trash_name()), this, [this, inside] { trash(inside); })->setEnabled(node != session_epoch_->root());
+    if (kOfferTrash) menu->addAction(QString::fromUtf8("Move to %1\u2026").arg(trash_name()), this, [this, inside] { trash(inside); })->setEnabled(node != session_epoch_->root());
     menu->popup(tree_->viewport()->mapToGlobal(at));
 }
 

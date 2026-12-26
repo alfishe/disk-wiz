@@ -1,8 +1,12 @@
 // origin.cpp — see origin.hpp.
 #include "origin.hpp"
 
+#include "scan/parallel_for.hpp"
+
 #include <algorithm>
 #include <cstdlib>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 #if defined(_WIN32)
@@ -105,6 +109,37 @@ std::optional<std::string> download_origin(const std::filesystem::path& file) {
     if (const auto url = attribute(file, "user.xdg.origin.url")) return without_secrets(*url);
     return std::nullopt;
 #endif
+}
+
+bool is_from(std::string_view address, std::string_view wanted) {
+    if (wanted == "*") return true;
+    if (address.empty()) address = "unknown";   // as the answers show it
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+    return std::search(address.begin(), address.end(), wanted.begin(), wanted.end(),
+                       [&](char a, char b) { return lower(a) == lower(b); }) != address.end();
+}
+
+Downloaded find_downloaded(std::size_t count, const std::function<std::filesystem::path(std::size_t)>& path_of, std::string_view wanted,
+                           std::chrono::milliseconds limit) {
+    constexpr std::size_t kSlice = 64;
+    const auto end = std::chrono::steady_clock::now() + limit;
+    Downloaded all;
+    std::mutex mu;
+    detail::parallel_for((count + kSlice - 1) / kSlice, std::clamp(std::thread::hardware_concurrency(), 1u, 8u), [&](std::size_t s) {
+        if (std::chrono::steady_clock::now() >= end) return;
+        const std::size_t first = s * kSlice, last = std::min(count, first + kSlice);
+        std::vector<std::size_t> found;
+        for (std::size_t i = first; i < last; ++i) {
+            const auto path = path_of(i);
+            if (path.empty()) continue;
+            if (const auto from = download_origin(path); from && is_from(*from, wanted)) found.push_back(i);
+        }
+        const std::lock_guard<std::mutex> lock(mu);
+        all.files.insert(all.files.end(), found.begin(), found.end());
+        all.examined += last - first;
+    }, 2);
+    std::sort(all.files.begin(), all.files.end());
+    return all;
 }
 
 } // namespace wtng::server

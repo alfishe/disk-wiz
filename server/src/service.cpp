@@ -27,6 +27,7 @@
 #include <list>
 #include <map>
 #include <mutex>
+#include <sstream>
 #include <thread>
 
 namespace wtng::server {
@@ -1492,6 +1493,22 @@ struct Service::Impl {
 
     // The search itself takes an unknown name for one that matches nothing. An agent would
     // believe that there is no such data.
+    // Takes the terms `from:github.com` out of a query: they are about marks on the files, which no snapshot has.
+    static std::vector<std::string> take_origins(std::string& query) {
+        std::vector<std::string> wanted;
+        std::string others;
+        std::istringstream terms(query);
+        for (std::string term; terms >> term;) {
+            if (!term.starts_with("from:")) { others += (others.empty() ? "" : " ") + term; continue; }
+            if (term.size() == 5) {
+                throw ApiError(400, "invalid_argument", "`from:` needs a part of an address.", "from:github.com, or from:* for every downloaded file.");
+            }
+            wanted.push_back(term.substr(5));
+        }
+        if (!wanted.empty()) query = others.empty() ? "*" : others;
+        return wanted;
+    }
+
     static void check_labels(std::string_view query) {
         const auto blank = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
         while (!query.empty()) {
@@ -1525,11 +1542,13 @@ struct Service::Impl {
         if (query.find_first_not_of(" \t") == std::string::npos) {
             throw ApiError(400, "invalid_argument", "The query is empty.", "For the largest files use GET /api/v1/top.");
         }
-        check_labels(query);
+        std::string terms = query;
+        const auto origins = take_origins(terms);
+        check_labels(terms);
         // A query about the last hours is a question about a period, like getRecent: a snapshot that is too old for it
         // is brought up to date first.
         json notes = json::array();
-        const auto period = search_period(query);
+        const auto period = search_period(terms);
         const auto [view, node] = period ? current_node_for(args, *period, progress, notes) : node_for(args);
         if (period) {
             Span span;
@@ -1542,17 +1561,37 @@ struct Service::Impl {
         {
             std::lock_guard<std::mutex> lock(view->search_mu);
             if (!view->model) view->model = std::make_unique<ViewModel>(view->epoch, view->labels());
-            std::uint32_t count = view->model->search(query, 0);
+            std::uint32_t count = view->model->search(terms, 0);
             const FlatRow* rows = view->model->search_get_rows(0, count, count);
             for (std::uint32_t i = 0; i < count; ++i) {
                 if (node == ep.root() || view->below(rows[i].node, node)) found.push_back(rows[i].node);
             }
             view->model->search_clear();
         }
-        const auto limit = std::min(found.size(), args.at("limit").get<std::size_t>());
-        std::partial_sort(found.begin(), found.begin() + static_cast<std::ptrdiff_t>(limit), found.end(), [&](NodeId a, NodeId b) {
+        const auto larger = [&](NodeId a, NodeId b) {
             return ep.allocated(a) != ep.allocated(b) ? ep.allocated(a) > ep.allocated(b) : raw(a) < raw(b);
-        });
+        };
+        if (!origins.empty()) {
+            // Largest first: if the time is over before all were asked, what is missing is small.
+            std::sort(found.begin(), found.end(), larger);
+            const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(args.at("wait_ms").get<std::int64_t>());
+            for (const std::string& wanted : origins) {
+                const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now());
+                const Downloaded marked = find_downloaded(found.size(), [&](std::size_t i) {
+                    // Not for files that are only in the cloud, which it might fetch.
+                    return has(ep.flags(found[i]), NodeFlags::Placeholder) ? fs::path() : utf8_path(view->path_of(found[i]));
+                }, wanted, left);
+                if (marked.examined < found.size()) {
+                    notes.push_back("Only " + std::to_string(marked.examined) + " of " + std::to_string(found.size()) + " files were asked where they came from, "
+                                    "the largest first: the time was over. Add a term (>1m, *.zip, a folder in `path`) or a larger wait_ms.");
+                }
+                std::vector<NodeId> kept;
+                for (const std::size_t i : marked.files) kept.push_back(found[i]);
+                found = std::move(kept);
+            }
+        }
+        const auto limit = std::min(found.size(), args.at("limit").get<std::size_t>());
+        std::partial_sort(found.begin(), found.begin() + static_cast<std::ptrdiff_t>(limit), found.end(), larger);
         json items = json::array();
         Rest all, rest;
         for (std::size_t i = 0; i < found.size(); ++i) {
@@ -1773,7 +1812,7 @@ void Service::register_operations(Registry& r) {
         " `beyond_end`: what files take on disk beyond their length, room that the file system holds ahead for a file that grows or "
         "that a program reserved. It is in `allocated` and in `grew`, but it was not written.";
     const std::string compared_text =
-        " A file that the history has at the start of the period (single files from 100 MB) was there before, also if a program has "
+        " A file that the history has at the start of the period (single files from 10 MB) was there before, also if a program has "
         "put a new one in its place since (an update, a database written anew): it counts in `modified` with what it grew by, not "
         "with its whole size. `compared` tells how many those are, what they take (`allocated`) and what they grew by since "
         "`compared_with` (`grew`).";
@@ -1938,9 +1977,10 @@ void Service::register_operations(Registry& r) {
            .description = "All terms of the query must match: `*.gguf` or `*.png|*.jpg` a name, `>1g` `<10k` a size, `age<7d` "
                           "modified less than 7 days ago, `added<6h` appeared here less than 6 hours ago (units m, h, d, w, mo, y; a number alone is days), `cat:builds` a category, `app:steam` an application (both as getCategories names them), `!cache` not containing, any other word "
                           "a part of the path. Lists the largest; `matches` counts and sums up all of them. `downloaded_from` is there if the "
-                          "browser marked the file. A query with `added<` or `age<` is about a period: the snapshot is brought up to date "
+                          "browser marked the file, and `from:github.com` finds the files with that in the address (`from:*` all that are marked): "
+                          "the marks are read from the disk for the files that the other terms leave, for `wait_ms` at most. A query with `added<` or `age<` is about a period: the snapshot is brought up to date "
                           "first if it is too old for it, as for getRecent.",
-           .keywords = {"search", "locate", "extension", "recent", "old"},
+           .keywords = {"search", "locate", "extension", "recent", "old", "downloaded", "origin", "site"},
            .params = {path, {.name = "query", .description = "For example: *.iso >1g age>365", .required = true, .example = "*.iso >1g"}, limit(20), fresh,
                       wait(20000)},
            .result = object({{"path", type("string")}, {"query", type("string")}, {"matches", rest_schema()}, {"size", type("string")},

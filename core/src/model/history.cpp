@@ -35,11 +35,13 @@ constexpr std::int64_t kDay = 86400;
 constexpr int kVersion = kHistoryVersion;
 // A directory is kept from 1/32000 of the whole. Tried on five scans of 26 GB to 1.9 TB, for 1, 7 and 30 days, against points with
 // every directory: on the three large ones 1/2000 gave about half of the answers on a directory wrong by more than a tenth, and told
-// up to 1.6 GB that had long been there as new, since a directory below the limit counts as empty. A point takes up to 0.6 MB.
+// up to 1.6 GB that had long been there as new, since a directory below the limit counts as empty. They take up to 0.6 MB in a point.
 constexpr std::uint64_t kParts = 32000;
 constexpr std::uint64_t kSmallest = 1u << 20;         // and from 1 MB
-constexpr std::uint64_t kFileParts = 20000;           // a single file from 1/20000 of the whole
-constexpr std::uint64_t kSmallestFile = 100u << 20;   // and from 100 MB
+// A single file from 1/100000 of the whole and from 10 MB. In a home folder of 3.9 million files (544 GB) those are 4500 files,
+// 0.6 MB more in a point than the 550 from 100 MB; of what changed in a day they hold 95 % of the bytes instead of 88 %.
+constexpr std::uint64_t kFileParts = 100000;
+constexpr std::uint64_t kSmallestFile = 10u << 20;
 constexpr std::uint64_t kMaxFile = 256u << 20;
 
 // Names on Linux may be any bytes, JSON takes UTF-8 only: both sides of a comparison go through

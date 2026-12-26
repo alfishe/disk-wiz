@@ -1,7 +1,11 @@
 // recent.cpp — see recent.hpp.
 #include "wtng/recent.hpp"
 
+#include "scan/parallel_for.hpp"
+
 #include <algorithm>
+#include <thread>
+#include <utility>
 
 namespace wtng {
 namespace {
@@ -83,12 +87,10 @@ RecentUsage recent_usage(const FileStoreEpoch& ep, const Labels& labels, NodeId 
     }
     RecentUsage out;
     Group added(directories.size()), modified(directories.size());
+    const auto is_new = [&](NodeId file) { return ep.added(file) != 0 && static_cast<std::int64_t>(ep.added(file)) >= since; };
+    // A file of the period.
     const auto count = [&](std::size_t directory, NodeId file) {
         const UsageSum size{ep.allocated(file), ep.logical(file), 1};
-        const std::uint32_t appeared = ep.added(file);
-        if (appeared == 0) out.undated.add(size);
-        const bool is_new = appeared != 0 && static_cast<std::int64_t>(appeared) >= since;
-        if (!is_new && ep.mtime(file) < since) return;
         out.beyond_end.add(ep.beyond_end(file));
         // What the history has at the start of the period was there before, also if it was put anew in its place since.
         if (before) {
@@ -99,16 +101,35 @@ RecentUsage recent_usage(const FileStoreEpoch& ep, const Labels& labels, NodeId 
                 return;
             }
         }
-        (is_new ? added : modified).add(directory, labels[raw(file)], size);
+        (is_new(file) ? added : modified).add(directory, labels[raw(file)], size);
     };
-    if (!ep.is_dir(top)) {
-        count(0, top);
-    } else {
-        for (std::size_t i = 0; i < directories.size(); ++i) {
-            for (const NodeId kid : ep.children(directories[i].node)) {
-                if (!ep.is_dir(kid)) count(i, kid);
-            }
+    // Few files are of the period and all have to be looked at, so that is done in parts, by several threads.
+    struct Part {
+        std::vector<std::pair<std::size_t, NodeId>> files;   // of the period, with their directory
+        UsageSum undated;
+        void look(const FileStoreEpoch& epoch, std::size_t directory, NodeId file, bool young, std::int64_t start) {
+            if (epoch.added(file) == 0) undated.add({epoch.allocated(file), epoch.logical(file), 1});
+            if (young || epoch.mtime(file) >= start) files.emplace_back(directory, file);
         }
+    };
+    constexpr std::size_t kSlice = 1u << 14;       // directories
+    std::vector<Part> parts((directories.size() + kSlice - 1) / kSlice);
+    if (!ep.is_dir(top)) {
+        parts[0].look(ep, 0, top, is_new(top), since);
+    } else {
+        detail::parallel_for(parts.size(), std::clamp(std::thread::hardware_concurrency(), 1u, 8u), [&](std::size_t p) {
+            Part part;
+            for (std::size_t i = p * kSlice; i < std::min(directories.size(), (p + 1) * kSlice); ++i) {
+                for (const NodeId kid : ep.children(directories[i].node)) {
+                    if (!ep.is_dir(kid)) part.look(ep, i, kid, is_new(kid), since);
+                }
+            }
+            parts[p] = std::move(part);
+        }, 1);
+    }
+    for (const Part& part : parts) {
+        out.undated.add(part.undated);
+        for (const auto& [directory, file] : part.files) count(directory, file);
     }
     out.added = added.finish(directories, max_places);
     out.modified = modified.finish(directories, max_places);

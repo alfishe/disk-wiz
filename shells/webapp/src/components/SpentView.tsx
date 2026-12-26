@@ -74,7 +74,8 @@ interface Props {
   onFile: (file: Pick<SpentFile, 'node' | 'path'> & { snapshot?: number }) => void;
   onReveal: (path: string) => void;
   onCopy: (path: string) => void;
-  onTrash: (file: SpentFile & { snapshot?: number }) => void;
+  /** Not offered without it. */
+  onTrash?: (file: SpentFile & { snapshot?: number }) => void;
 }
 
 const MAX_FILES = 200, MAX_PLACES = 40;
@@ -456,10 +457,10 @@ const SpentView: React.FC<Props> = ({ ask, epoch, root, absolute, onFile, onReve
         <>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 16, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 22, fontWeight: 700, color: 'var(--tx-hi)' }}>{size(s.added)} new</span>
-            <span style={{ fontSize: 12.5, color: 'var(--tx-mid)' }}>in {formatNum(s.added_files)} files</span>
+            <span style={{ fontSize: 12.5, color: 'var(--tx-mid)' }}>in {formatNum(s.added_files)} {s.added_files === 1 ? 'file' : 'files'}</span>
             <span style={{ fontSize: 12.5, color: 'var(--tx-mid)' }}
               title={s.compared ? comparedText(s.compared, s.modified_files) : 'Whole sizes: how much these files grew is not known from their dates'}>
-              {size(s.modified)} in {formatNum(s.modified_files)} older files that changed
+              {size(s.modified)} in {formatNum(s.modified_files)} older {s.modified_files === 1 ? 'file' : 'files'} that changed
             </span>
             {s.beyond_end && (
               <span style={{ fontSize: 12.5, color: 'var(--tx-mid)' }} title={BEYOND_END}>
@@ -574,7 +575,7 @@ const SpentView: React.FC<Props> = ({ ask, epoch, root, absolute, onFile, onReve
                       {tell(f.node, f.name)}
                       <button onClick={() => onReveal(path)} aria-label={`Show ${f.name} in its folder`} style={SHOW}>Show</button>
                       <button onClick={() => onCopy(path)} aria-label={`Copy the path of ${f.name}`} style={{ ...PLAIN, color: 'var(--tx-dim)', fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}>Copy path</button>
-                      <button onClick={() => onTrash({ ...f, snapshot: s.snapshot })} aria-label={`Move ${f.name} to the trash`} title="Move to the trash" style={{ ...PLAIN, color: 'var(--tx-dim)', fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}>Trash</button>
+                      {onTrash && <button onClick={() => onTrash({ ...f, snapshot: s.snapshot })} aria-label={`Move ${f.name} to the trash`} title="Move to the trash" style={{ ...PLAIN, color: 'var(--tx-dim)', fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}>Trash</button>}
                       <span style={{ ...MONO, width: 66, textAlign: 'right', color: 'var(--tx-hi)' }}
                         title={[f.grew === undefined ? '' : `Grew by ${size(f.grew)}; ${size(f.size)} now`,
                                 f.beyond_end ? `${size(f.beyond_end)} of it is room beyond its end` : ''].filter(Boolean).join('\n') || undefined}>

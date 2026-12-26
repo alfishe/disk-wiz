@@ -198,7 +198,7 @@ extern "C" {
 
 // ---- Session lifecycle ----
 
-const char* wtng_version(void) { return "0.1.0"; }
+const char* wtng_version(void) { return WTNG_VERSION; }
 
 wtng_session* wtng_session_create(void) {
     try {

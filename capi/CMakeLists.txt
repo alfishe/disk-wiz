@@ -5,7 +5,7 @@ add_library(wtng::capi ALIAS wtng_capi)
 target_include_directories(wtng_capi
   PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_link_libraries(wtng_capi PRIVATE wtng_core wtng_json wtng_warnings)
-target_compile_definitions(wtng_capi PRIVATE WTNG_CAPI_BUILD)
+target_compile_definitions(wtng_capi PRIVATE WTNG_CAPI_BUILD WTNG_VERSION="${PROJECT_VERSION}")
 
 set_target_properties(wtng_capi PROPERTIES
   CXX_VISIBILITY_PRESET hidden

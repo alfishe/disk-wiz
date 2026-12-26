@@ -90,7 +90,7 @@ const char* const kInstructions =
     "- what was deleted, what grew or shrank since then: getGrowth {path, period}\n"
     "- what one file or folder is, whose, whether it can be made again: getAbout {path}\n"
     "- how much is old or huge, which file types: getInsights {path}; a row's `query` lists its files with findFiles\n"
-    "- files by name, size, age, kind, program: findFiles {path, query: \"*.iso >1g age>1y cat:video app:steam\"}\n"
+    "- files by name, size, age, kind, program: findFiles {path, query: \"*.iso >1g age>1y cat:video app:steam\"}; downloaded from a site: \"from:github.com\"\n"
     "- the sums are less than the disk has used: getDisk {path} (swap, snapshots, what no scan sees), getTrash {path}, getUnreadable {path}\n"
     "Do not check an answer with a second call: the answers agree with each other. `notes` in an answer already say what could not be "
     "read and which other disks lie below the path. A path that was never scanned is scanned when asked about, and a question with a "

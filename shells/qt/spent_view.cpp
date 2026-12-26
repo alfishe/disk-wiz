@@ -672,7 +672,7 @@ void SpentView::show_spent(const wtng::Spent& s) {
     summary_line_->setText(says.join(' '));
     filter_line_->setText(filters());
     summary_line_->setToolTip("For files that changed these are whole sizes, unless the history has what a file took at the start of "
-                              "the period (single files from 100 MB): such a file counts with what it grew by");
+                              "the period (single files from 10 MB): such a file counts with what it grew by");
 
     const auto fill = [](QTreeWidget* t, const QList<QTreeWidgetItem*>& rows, int chosen, quint64 all) {
         const QSignalBlocker quiet(t);
@@ -1027,8 +1027,6 @@ void SpentView::file_menu(QTreeWidget* t, const QPoint& at) {
     menu->addAction("Show in Folders", this, [this, inside] { emit fileActivated(inside); });
     menu->addAction(show_in_file_manager_text(), this, [path] { show_in_file_manager(path); });
     menu->addAction("Copy Path", this, [path] { QGuiApplication::clipboard()->setText(QString::fromStdU16String(path.u16string())); });
-    if (!file) return menu->popup(t->viewport()->mapToGlobal(at));
-    menu->addSeparator();
-    menu->addAction(QString::fromUtf8("Move to %1\u2026").arg(trash_name()), this, [this, inside] { emit trashAsked(inside); });
+    if (kOfferTrash && file) menu->addAction(QString::fromUtf8("Move to %1\u2026").arg(trash_name()), this, [this, inside] { emit trashAsked(inside); });
     menu->popup(t->viewport()->mapToGlobal(at));
 }
