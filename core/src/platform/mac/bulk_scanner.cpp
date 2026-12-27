@@ -14,7 +14,6 @@
 #include <fts.h>
 #include <CoreServices/CoreServices.h>
 #include <sys/sysctl.h>
-#include <charconv>
 #include <chrono>
 #include <optional>
 #include <string>
@@ -284,7 +283,7 @@ static ScanError run_parallel_scan(const std::string& start_path, uint64_t start
 
 // Event ids only mean something within one history. macOS starts a new one, with ids that count
 // from the beginning, when the old one is lost; asked for events after an id that the new one
-// has not reached, it answers "none". So a checkpoint names its history: "fsevents:<id>:<history>".
+// has not reached, it answers "none". So a checkpoint names its history: "fsevents:<place>:<history>", see mac::HistoryPlace.
 std::string history_id(const std::filesystem::path& root) {
     struct stat st;
     if (::stat(root.c_str(), &st) != 0) return {};
@@ -306,18 +305,19 @@ std::string history_id(const std::filesystem::path& root) {
 constexpr std::string_view kCheckpoint = "fsevents:";
 constexpr auto kSettle = std::chrono::milliseconds(80);     // see scan_delta
 
-// The event id of a checkpoint, if the current history goes back to it.
-std::optional<std::uint64_t> usable_checkpoint(const std::string& checkpoint, const std::filesystem::path& root) {
+// The place of a checkpoint, if it is one in the current history.
+std::optional<mac::HistoryPlace> usable_checkpoint(const std::string& checkpoint, const std::filesystem::path& root) {
     std::string_view rest = checkpoint;
     if (!rest.starts_with(kCheckpoint)) return {};
     rest.remove_prefix(kCheckpoint.size());
-    std::uint64_t id = 0;
-    const auto [end, ec] = std::from_chars(rest.data(), rest.data() + rest.size(), id);
-    if (ec != std::errc{} || id == 0 || end == rest.data() + rest.size() || *end != ':') return {};
+    const std::size_t end = rest.find(':');
+    if (end == std::string_view::npos) return {};
+    const auto place = mac::HistoryPlace::parse(rest.substr(0, end));
+    if (!place) return {};
     const std::string history = history_id(root);
-    if (history.empty() || std::string_view(end + 1, rest.data() + rest.size()) != history) return {};
-    if (id > ::FSEventsGetCurrentEventId()) return {};
-    return id;
+    if (history.empty() || rest.substr(end + 1) != history) return {};
+    if (std::max(place->from, place->told) > ::FSEventsGetCurrentEventId()) return {};
+    return place;
 }
 
 // Ends a stream and its queue; no callback runs afterwards, so what it writes to may go. On the queue itself, where the
@@ -337,6 +337,7 @@ struct FSEventContextData {
     dispatch_semaphore_t sema;
     uint64_t changed_files;
     const ScanTarget* target;
+    uint64_t told;      // these were told by the last read
 };
 
 static void fsevents_callback(ConstFSEventStreamRef streamRef,
@@ -353,6 +354,7 @@ static void fsevents_callback(ConstFSEventStreamRef streamRef,
             dispatch_semaphore_signal(ctx->sema);
             return;
         }
+        if (!is_history_done && eventIds[i] <= ctx->told) continue;
         if ((eventFlags[i] & kFSEventStreamEventFlagItemCreated) ||
             (eventFlags[i] & kFSEventStreamEventFlagItemRemoved) ||
             (eventFlags[i] & kFSEventStreamEventFlagItemModified) ||
@@ -411,7 +413,7 @@ public:
         CFStringRef rootStr = CFStringCreateWithCString(kCFAllocatorDefault, target.roots[0].c_str(), kCFStringEncodingUTF8);
         CFArrayRef pathsToWatch = CFArrayCreate(NULL, (const void **)&rootStr, 1, NULL);
 
-        FSEventContextData ctx_data{ dispatch_semaphore_create(0), 0, &target };
+        FSEventContextData ctx_data{ dispatch_semaphore_create(0), 0, &target, since->told };
         FSEventStreamContext ctx = {0};
         ctx.info = &ctx_data;
 
@@ -420,7 +422,7 @@ public:
             &fsevents_callback,
             &ctx,
             pathsToWatch,
-            *since,
+            since->from,
             0.1, 
             kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot
         );
@@ -491,7 +493,7 @@ public:
             &fsevents_scan_callback,
             &ctx,
             pathsToWatch,
-            *since,
+            since->from,
             0.1, 
             kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot
         );
@@ -546,7 +548,8 @@ public:
             return ScanError::NoCache;
         }
         // Not the current id of the system: "history done" comes while changes with smaller ids still wait to be handed out.
-        if (ctx_data.read.last != 0) sink.reached(std::string(kCheckpoint) + std::to_string(ctx_data.read.last) + opts.checkpoint.substr(opts.checkpoint.rfind(':')));
+        const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        sink.reached(std::string(kCheckpoint) + since->after(ctx_data.read.last, now).text() + opts.checkpoint.substr(opts.checkpoint.rfind(':')));
         return ScanError::Ok;
     }
 

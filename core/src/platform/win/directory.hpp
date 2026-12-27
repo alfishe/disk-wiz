@@ -2,6 +2,7 @@
 // the walker and by fs_entry (which catch-up compares against), so that both report the same.
 #pragma once
 
+#include "platform/win/extents.hpp"
 #include "wtng/types.hpp"
 
 #include <windows.h>
@@ -67,12 +68,35 @@ inline std::int64_t unix_seconds(const LARGE_INTEGER& filetime) {
     return t / kTicksPerSecond - (t % kTicksPerSecond < 0 ? 1 : 0) - kTo1970;   // rounds down
 }
 
-// The serial number of the volume of an open directory if a file on it can have several names, else 0.
-// Only then do the ids in a listing tell files apart: FAT makes them up.
-inline std::uint64_t volume_with_links(HANDLE dir) {
+// The volume that a directory is on, as far as its files can have bytes in common.
+struct Volume {
+    std::uint64_t id = 0;           // by its serial number; 0 if files on it share nothing
+    bool links = false;             // a file can have several names
+    std::uint32_t cluster = 0;      // files can share clusters of this many bytes (ReFS); 0: they cannot
+
+    // Only then do the ids in a listing tell files apart: FAT makes them up.
+    bool has_ids() const { return links || cluster != 0; }
+};
+
+inline Volume volume_of(HANDLE dir) {
     DWORD serial = 0, features = 0;
-    if (!::GetVolumeInformationByHandleW(dir, nullptr, 0, &serial, nullptr, &features, nullptr, 0)) return 0;
-    return features & FILE_SUPPORTS_HARD_LINKS ? std::uint64_t{serial} | std::uint64_t{1} << 32 : 0;
+    if (!::GetVolumeInformationByHandleW(dir, nullptr, 0, &serial, nullptr, &features, nullptr, 0)) return {};
+    Volume v;
+    v.links = features & FILE_SUPPORTS_HARD_LINKS;
+    if (features & FILE_SUPPORTS_BLOCK_REFCOUNTING) v.cluster = cluster_size(dir);
+    if (v.has_ids()) v.id = std::uint64_t{serial} | std::uint64_t{1} << 32;
+    return v;
+}
+
+// Whether the map of a file shows what was last written to it. It does once the system has written it to the disk, 3 s later when
+// that was measured; until then a copy that was changed seems to share everything. To hurry the system one has to open the file to
+// write, which can get in the way of the program that works on it. So such a file counts in full. A copy that the system makes has
+// the time of the original.
+inline bool map_is_settled(const LARGE_INTEGER& written) {
+    constexpr std::int64_t kOnDiskAfter = 10 * 10'000'000;
+    FILETIME now;
+    ::GetSystemTimeAsFileTime(&now);
+    return written.QuadPart + kOnDiskAfter <= (static_cast<std::int64_t>(now.dwHighDateTime) << 32 | now.dwLowDateTime);
 }
 
 // What a file says of itself, for those of which a listing may not know it:
@@ -81,8 +105,9 @@ inline std::uint64_t volume_with_links(HANDLE dir) {
 // - Of a sparse file (disks of virtual machines) the listing knows what was so when the file was small.
 // - Of a file that is open to write it knows the size and the time from before it was opened: a log or a disk of a virtual
 //   machine that a program made and still holds is empty, however large it is.
+// - No listing tells which bytes a file shares with its copies (`volume`, if copies can).
 // False if it cannot be asked; `m` is as the listing has it then.
-inline bool ask_file(HANDLE dir, LARGE_INTEGER id, Metadata& m) {
+inline bool ask_file(HANDLE dir, LARGE_INTEGER id, Metadata& m, const Volume& volume = {}) {
     FILE_ID_DESCRIPTOR which{};
     which.dwSize = sizeof which;
     which.Type = FileIdType;
@@ -94,10 +119,16 @@ inline bool ask_file(HANDLE dir, LARGE_INTEGER id, Metadata& m) {
     FILE_BASIC_INFO times{};
     const bool known = ::GetFileInformationByHandleEx(file, FileStandardInfo, &sizes, sizeof sizes) &&
                        ::GetFileInformationByHandleEx(file, FileBasicInfo, &times, sizeof times);
+    const auto allocated = static_cast<std::uint64_t>(sizes.AllocationSize.QuadPart);
+    // Of a file with several names those are told as the ones that share.
+    if (known && volume.cluster != 0 && allocated >= kLeastToAskForSharing && sizes.NumberOfLinks < 2 && map_is_settled(times.LastWriteTime)) {
+        m.sharing = sharing_of_extents(file, volume.id, volume.cluster, static_cast<std::uint64_t>(sizes.EndOfFile.QuadPart),
+                                       times.FileAttributes & FILE_ATTRIBUTE_SPARSE_FILE);
+    }
     ::CloseHandle(file);
     if (!known) return false;
     m.logical = static_cast<std::uint64_t>(sizes.EndOfFile.QuadPart);
-    m.allocated = static_cast<std::uint64_t>(sizes.AllocationSize.QuadPart);
+    m.allocated = allocated;
     m.mtime = unix_seconds(times.LastWriteTime);
     return true;
 }
@@ -124,7 +155,7 @@ inline bool may_be_growing(const FILE_ID_BOTH_DIR_INFO& e) {
     return std::max({e.CreationTime.QuadPart, e.LastWriteTime.QuadPart, e.ChangeTime.QuadPart}) >= system_start();
 }
 
-inline Metadata metadata_of(const FILE_ID_BOTH_DIR_INFO& e, std::uint64_t volume, HANDLE dir) {
+inline Metadata metadata_of(const FILE_ID_BOTH_DIR_INFO& e, const Volume& volume, HANDLE dir) {
     Metadata m;
     // Symbolic links and junctions stand for another path. Other reparse points (cloud files,
     // deduplicated files) are what they look like. For a reparse point EaSize holds the tag.
@@ -142,13 +173,14 @@ inline Metadata metadata_of(const FILE_ID_BOTH_DIR_INFO& e, std::uint64_t volume
         m.allocated = static_cast<std::uint64_t>(e.AllocationSize.QuadPart);
         // Of a file in the cloud the listing is right: none of it is here.
         constexpr DWORD kElsewhere = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
-        const bool has_id = volume != 0 && e.FileId.QuadPart != 0 && e.FileId.QuadPart != -1;
-        const bool unsure = (m.logical != 0 && m.allocated == 0) || (e.FileAttributes & FILE_ATTRIBUTE_SPARSE_FILE) || may_be_growing(e);
-        if (has_id && unsure && !(e.FileAttributes & kElsewhere)) (void)ask_file(dir, e.FileId, m);
+        const bool has_id = volume.has_ids() && e.FileId.QuadPart != 0 && e.FileId.QuadPart != -1;
+        const bool unsure = (m.logical != 0 && m.allocated == 0) || (e.FileAttributes & FILE_ATTRIBUTE_SPARSE_FILE) || may_be_growing(e) ||
+                            (volume.cluster != 0 && m.allocated >= kLeastToAskForSharing);
+        if (has_id && unsure && !(e.FileAttributes & kElsewhere)) (void)ask_file(dir, e.FileId, m, volume);
         // A listing has the identity of a file, not the number of its names. -1: it needs more than
         // these 64 bits (ReFS).
-        if (has_id && m.allocated != 0) {
-            m.sharing = Sharing::hard_link(volume, static_cast<std::uint64_t>(e.FileId.QuadPart));
+        if (has_id && volume.links && m.allocated != 0 && m.sharing.group == 0) {
+            m.sharing = Sharing::hard_link(volume.id, static_cast<std::uint64_t>(e.FileId.QuadPart));
             m.sharing.guessed = true;
         }
     }
@@ -160,7 +192,7 @@ inline Metadata metadata_of(const FILE_ID_BOTH_DIR_INFO& e, std::uint64_t volume
 // (tools/scan_cost.py). A network name may lead to another server below (DFS), so there each folder is asked as before.
 struct WalkVolume {
     std::atomic<bool> known{false};
-    std::atomic<std::uint64_t> id{0};
+    Volume volume;      // written before `known`
 };
 
 // Calls each(entry, volume, directory) for everything in the directory but "." and "..". False if it could not be
@@ -170,15 +202,15 @@ template <typename Each>
 bool for_each_entry(const std::wstring& path, Each each, WalkVolume* walk = nullptr, bool start = false) {
     const Handle dir(path, FILE_LIST_DIRECTORY, 0);
     if (!dir) return false;
-    std::uint64_t volume;
+    Volume volume;
     if (walk && !start && walk->known.load(std::memory_order_acquire)) {
-        volume = walk->id.load(std::memory_order_relaxed);
+        volume = walk->volume;
     } else {
-        volume = volume_with_links(dir.get());
+        volume = volume_of(dir.get());
         if (walk && start) {
             FILE_REMOTE_PROTOCOL_INFO remote{};     // only a file on a network has this
             const bool local = !::GetFileInformationByHandleEx(dir.get(), FileRemoteProtocolInfo, &remote, sizeof remote);
-            walk->id.store(volume, std::memory_order_relaxed);
+            walk->volume = volume;
             walk->known.store(local, std::memory_order_release);
         }
     }

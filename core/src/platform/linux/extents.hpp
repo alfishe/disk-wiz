@@ -2,9 +2,8 @@
 // it can). Neither stat nor a listing tells: it takes the map of the file, so the file has to be opened.
 #pragma once
 
-#include "wtng/types.hpp"
+#include "platform/shared_map.hpp"
 
-#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <fcntl.h>
@@ -38,60 +37,14 @@ inline SharingVolume sharing_volume(int fd, std::uint64_t device) {
     return {true, id};
 }
 
-// Below this a file is not asked: a third of the shared bytes were in such files, but there are ten times as many of them, and
-// asking all made a scan take more than twice as long.
-constexpr std::uint64_t kLeastToAsk = 64 << 10;
-
-// What the map of a file, handed over piece by piece, says of its sharing: files whose bytes are all in the same places are one
-// group. One that was changed after it was copied has some of its own and counts in full, like a clone on APFS.
-class SharedMap {
-public:
-    explicit SharedMap(std::uint64_t size) : size_(size) {}
-
-    // False once the rest does not matter.
-    bool add(const fiemap_extent& e) {
-        constexpr std::uint32_t kNotOnDisk = FIEMAP_EXTENT_UNKNOWN | FIEMAP_EXTENT_DELALLOC | FIEMAP_EXTENT_DATA_INLINE;
-        const std::uint64_t end = e.fe_logical + e.fe_length;
-        const bool shared = e.fe_flags & FIEMAP_EXTENT_SHARED;
-        // xfs keeps room in the holes of a file that was written and behind its end, and a copy does not get that.
-        const bool room = (e.fe_flags & FIEMAP_EXTENT_UNWRITTEN) && !shared;
-        if (end <= next_ || (!room && !shared) || (e.fe_flags & kNotOnDisk)) {      // a map that does not go on is broken
-            own_ = true;
-            return false;
-        }
-        next_ = end;
-        if (!room && e.fe_logical < size_) {
-            const std::uint64_t length = std::min(end, size_) - e.fe_logical;
-            if (e.fe_logical == run_.logical + run_.length && e.fe_physical == run_.physical + run_.length) {
-                run_.length += length;      // the same bytes may come in other pieces
-            } else {
-                close_run();
-                run_ = {e.fe_logical, e.fe_physical, length};
-            }
-        }
-        return !(e.fe_flags & FIEMAP_EXTENT_LAST) && next_ < size_;
-    }
-
-    std::uint64_t next() const { return next_; }        // where the rest of the map begins
-
-    Sharing group(std::uint64_t volume) {
-        if (own_) return {};
-        close_run();
-        return key_ == 0 ? Sharing{} : Sharing{Sharing::group_of(volume, key_, 3), false};
-    }
-
-private:
-    void close_run() {
-        if (run_.length == 0) return;
-        for (const std::uint64_t part : {run_.logical, run_.physical, run_.length}) key_ = Sharing::group_of(key_, part, 3);
-        run_ = {};
-    }
-
-    const std::uint64_t size_;
-    std::uint64_t next_ = 0, key_ = 0;
-    struct { std::uint64_t logical = 0, physical = 0, length = 0; } run_;
-    bool own_ = false;
-};
+inline MapPiece piece_of(const fiemap_extent& e) {
+    constexpr std::uint32_t kNotOnDisk = FIEMAP_EXTENT_UNKNOWN | FIEMAP_EXTENT_DELALLOC | FIEMAP_EXTENT_DATA_INLINE;
+    MapPiece p{e.fe_logical, e.fe_physical, e.fe_length, MapPiece::Own};
+    if (e.fe_flags & kNotOnDisk) return p;
+    if (e.fe_flags & FIEMAP_EXTENT_SHARED) p.kind = MapPiece::Shared;
+    else if (e.fe_flags & FIEMAP_EXTENT_UNWRITTEN) p.kind = MapPiece::Room;
+    return p;
+}
 
 // `flags`: FIEMAP_FLAG_SYNC to have what was written to the file on the disk first.
 inline Sharing sharing_of_extents(int fd, std::uint64_t volume, std::uint64_t size, std::uint32_t flags = 0) {
@@ -108,7 +61,9 @@ inline Sharing sharing_of_extents(int fd, std::uint64_t volume, std::uint64_t si
         if (::ioctl(fd, FS_IOC_FIEMAP, map) != 0) return {};
         const auto* extents = reinterpret_cast<const fiemap_extent*>(buffer + sizeof(fiemap));
         more = map->fm_mapped_extents != 0;
-        for (unsigned i = 0; more && i < map->fm_mapped_extents; ++i) more = shared.add(extents[i]);
+        for (unsigned i = 0; more && i < map->fm_mapped_extents; ++i) {
+            more = shared.add(piece_of(extents[i])) && !(extents[i].fe_flags & FIEMAP_EXTENT_LAST);
+        }
     }
     return shared.group(volume);
 }

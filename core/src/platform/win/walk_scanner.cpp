@@ -31,7 +31,7 @@ private:
 
     void list(const std::string& path, bool is_root, Listing& out) const override {
         // The start of a walk is listed alone, before anything below it.
-        const bool complete = win::for_each_entry(utf8_path(path).wstring(), [&](const FILE_ID_BOTH_DIR_INFO& e, std::uint64_t volume, HANDLE dir) {
+        const bool complete = win::for_each_entry(utf8_path(path).wstring(), [&](const FILE_ID_BOTH_DIR_INFO& e, const win::Volume& volume, HANDLE dir) {
             const win::Metadata m = win::metadata_of(e, volume, dir);
             Item item{};
             item.name_at = static_cast<std::uint32_t>(out.names.size());

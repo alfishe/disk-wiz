@@ -36,7 +36,7 @@ typedef struct wtng_scan_result {
     char     backend[32];   /* e.g. "ntfs-mft", "generic-walk", "cache" */
 } wtng_scan_result;
 
-/* Library version string, e.g. "0.1.1". */
+/* Library version string, e.g. "0.1.2". */
 WTNG_API const char* wtng_version(void);
 
 /* Create / destroy a session. Returns NULL on allocation failure. */
@@ -93,7 +93,7 @@ WTNG_API uint64_t wtng_session_total_files(const wtng_session* session);
 
 /* In `flags`: a directory that could not be read, so what is in it is missing. */
 #define WTNG_FLAG_UNREADABLE 0x40
-/* A file that shares its bytes with another one (hard link, APFS clone), and they are counted there:
+/* A file that shares its bytes with another one (hard link, clone), and they are counted there:
  * `allocated` is 0. */
 #define WTNG_FLAG_SHARED 0x10
 

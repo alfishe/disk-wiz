@@ -10,6 +10,8 @@ endif()
 if(WTNG_BUILD_TESTS)
   # The parts that change nothing outside the state directory. Switching a job on is up to the unit tests,
   # with a scheduler of their own.
+  add_test(NAME cli_scans_anew COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:wtng_cli> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/anew
+           -P ${CMAKE_CURRENT_SOURCE_DIR}/test_scan.cmake)
   add_test(NAME cli_daily COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:wtng_cli> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/daily
            -P ${CMAKE_CURRENT_SOURCE_DIR}/test_daily.cmake)
 endif()

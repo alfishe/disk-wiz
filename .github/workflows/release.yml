@@ -36,6 +36,7 @@ jobs:
           - { name: Linux-x86_64, os: ubuntu-22.04, bundles: 'deb,appimage' }
           - { name: Linux-arm64, os: ubuntu-22.04-arm, bundles: 'deb,appimage' }
           - { name: Windows-x86_64, os: windows-latest, bundles: nsis }
+          - { name: Windows-arm64, os: windows-11-arm, bundles: nsis }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:

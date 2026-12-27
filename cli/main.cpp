@@ -184,6 +184,8 @@ int main(int argc, char** argv) {
     wtng::ScanStats st;
     wtng::ScanOptions opts;
     opts.track_changes = false;   // scans once and exits: no use for a change history
+    opts.use_cache = false;       // so nothing would bring an old snapshot up to date: the disk as it is now,
+    opts.save_cache = false;      // and the snapshot of the windows, which has its place in the history, stays
     wtng::ScanError err = session.scan(roots, opts, st);
     if (err != wtng::ScanError::Ok) {
         std::fprintf(stderr, "scan failed: %s\n", st.error.c_str());

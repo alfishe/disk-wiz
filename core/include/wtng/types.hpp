@@ -62,7 +62,7 @@ constexpr bool added_differs(std::uint32_t a, std::uint32_t b) { return a != 0 &
 // What a scanner may say about a file; CountedElsewhere is for the model to decide.
 constexpr NodeFlags reported(NodeFlags f) { return static_cast<NodeFlags>(static_cast<std::uint16_t>(f) & ~static_cast<std::uint16_t>(NodeFlags::CountedElsewhere)); }
 
-// Files that occupy the same bytes on the disk: the names of one hard-linked file, clones on APFS, btrfs and xfs.
+// Files that occupy the same bytes on the disk: the names of one hard-linked file, clones on APFS, btrfs, xfs and ReFS.
 struct Sharing {
     std::uint64_t group = 0;    // the same for files that share; 0: shares nothing
     bool guessed = false;       // the system did not say that it shares, only a second of the group tells

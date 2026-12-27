@@ -126,7 +126,7 @@ bool stat_entry(const fs::path& p, FsEntry& out) {
 #if defined(_WIN32)
 bool list_dir(const fs::path& dir, std::vector<FsEntry>& out) {
     out.clear();
-    return win::for_each_entry(win::extended(dir), [&](const FILE_ID_BOTH_DIR_INFO& found, std::uint64_t volume, HANDLE at) {
+    return win::for_each_entry(win::extended(dir), [&](const FILE_ID_BOTH_DIR_INFO& found, const win::Volume& volume, HANDLE at) {
         const win::Metadata m = win::metadata_of(found, volume, at);
         const std::size_t units = found.FileNameLength / sizeof(wchar_t);
         FsEntry e;

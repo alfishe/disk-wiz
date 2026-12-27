@@ -390,7 +390,7 @@ std::optional<DiskSpace> disk_space(const fs::path& root) {
     const std::wstring a = bare(volume), b = bare(path);
     space.whole = ::CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
     // Nobody may open these files, but the directory tells their size.
-    (void)win::for_each_entry(volume, [&](const FILE_ID_BOTH_DIR_INFO& e, std::uint64_t, HANDLE) {
+    (void)win::for_each_entry(volume, [&](const FILE_ID_BOTH_DIR_INFO& e, const win::Volume&, HANDLE) {
         const std::wstring name(e.FileName, e.FileNameLength / sizeof(wchar_t));
         for (const wchar_t* known : {L"pagefile.sys", L"swapfile.sys", L"hiberfil.sys"}) {
             if (::CompareStringOrdinal(name.c_str(), -1, known, -1, TRUE) != CSTR_EQUAL || e.AllocationSize.QuadPart <= 0) continue;

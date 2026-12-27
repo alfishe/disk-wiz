@@ -299,7 +299,7 @@ struct MftReader {
 
         // ---- Phase 3: emit one FileEvent per name of every file and directory ----
         detail::settle_names(cols);
-        const std::uint64_t volume = win::volume_with_links(win::Handle(vol_ + L"\\", FILE_READ_ATTRIBUTES, 0).get());     // as the walker has it
+        const std::uint64_t volume = win::volume_of(win::Handle(vol_ + L"\\", FILE_READ_ATTRIBUTES, 0).get()).id;     // as the walker has it
         for (std::size_t rec = 0; rec < n; ++rec) {
             FileEvent e;
             std::string_view name;

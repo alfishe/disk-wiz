@@ -129,8 +129,12 @@ if(WTNG_BUILD_TESTS)
       add_test(NAME scan_matches_the_system_ntfs-mft
                COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/compare_scan.py $<TARGET_FILE:wtng_dump>
                        env:WTNG_TEST_NTFS_VOLUME ntfs-mft --only wtng_scan_check --make)
+      # The same volume by its folders: the top of a drive, whose path ends with a separator.
+      add_test(NAME scan_matches_the_system_drive
+               COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/compare_scan.py $<TARGET_FILE:wtng_dump>
+                       env:WTNG_TEST_NTFS_VOLUME win-walk --only wtng_drive_check --make)
       # The tests of that volume share it (core/tests): one at a time.
-      set_tests_properties(scan_matches_the_system_ntfs-mft PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK ntfs_volume)
+      set_tests_properties(scan_matches_the_system_ntfs-mft scan_matches_the_system_drive PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK ntfs_volume)
       if(NOT WTNG_SANITIZE)
         add_test(NAME scan_cost_ntfs-mft
                  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/scan_cost.py $<TARGET_FILE:wtng_dump>

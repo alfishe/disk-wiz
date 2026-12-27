@@ -102,6 +102,7 @@ Download from [Releases](../../releases). The builds are **not signed**, so each
 | Linux x86_64 | `DiskWiz-Linux-x86_64.deb`, `.AppImage` | `diskwiz-cli-Linux-x86_64.tar.gz` |
 | Linux arm64 | `DiskWiz-Linux-arm64.deb`, `.AppImage` | `diskwiz-cli-Linux-arm64.tar.gz` |
 | Windows 10 or 11, x64 | `DiskWiz-Windows-x86_64-setup.exe` | `diskwiz-cli-Windows-x86_64.zip` |
+| Windows 11, ARM | `DiskWiz-Windows-arm64-setup.exe` | `diskwiz-cli-Windows-arm64.zip` |
 
 `SHA256SUMS.txt` lists the checksums.
 

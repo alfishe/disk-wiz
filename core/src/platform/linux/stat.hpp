@@ -94,7 +94,7 @@ inline bool stat_at(int dir, const char* name, Metadata& m, const SharingVolume*
         }
         if (st.stx_nlink > 1) {
             m.sharing = Sharing::hard_link(m.device, m.inode);
-        } else if (m.allocated >= kLeastToAsk && (!volume || volume->shares)) {
+        } else if (m.allocated >= kLeastToAskForSharing && (!volume || volume->shares)) {
             const bool recent = st.stx_ctime.tv_sec + kOnDiskAfter > std::time(nullptr);
             m.sharing = sharing_of(dir, name, m.device, m.logical, m.allocated, recent, volume);
         }
