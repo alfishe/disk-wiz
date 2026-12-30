@@ -20,7 +20,7 @@ import { getMockSearchRows } from './data/mock';
 import { invoke } from '@tauri-apps/api/core';
 import { OFFER_TRASH, loadSettings, saveSettings } from './settings';
 import { insightSearch } from './insights';
-import { folderOf, toAbsolutePath, getAgeGroupRank, getSizeBucketRank } from './paths';
+import { engineFolderOf, folderOf, inFolder, toAbsolutePath, getAgeGroupRank, getSizeBucketRank } from './paths';
 import { listen } from '@tauri-apps/api/event';
 
 import TitleBar from './components/TitleBar';
@@ -103,6 +103,8 @@ export default function App() {
 
   // ── Real backend virtualized states ──────────────────────────────────────────
   const [treeScroll, setTreeScroll] = useState<{ index: number } | null>(null);
+  const [fileScroll, setFileScroll] = useState<{ index: number } | null>(null);
+  const fileToShow = useRef<number | null>(null);      // once the list of its folder is there
   const [treeSort, setTreeSort] = useState<TreeSort>(kept.sort ?? { key: SORT.size, ascending: false });
   const [fileSort, setFileSort] = useState<TreeSort>(kept.fileSort ?? { key: SORT.size, ascending: false });
   const treeSortRef = useRef(treeSort);   // for callbacks that outlive a render
@@ -266,17 +268,17 @@ Modified: ${modifiedDate}
 Added: ${dateText(n.added_unix)}${n.is_dir ? '' : `\nCategory: ${CAT_LABEL[cat]}`}${n.app_label ? `\nApplication: ${n.app_label}` : ''}`,
         onRowClick: () => selectRealNode(n),
         onToggle: (e: React.SyntheticEvent) => toggleRealNode(n, e),
-        onCtx: (e: React.MouseEvent) => { e.preventDefault(); openCtxRealNode(e, { ...n, path: absPath }); },
+        onCtx: (e: React.MouseEvent) => { e.preventDefault(); openCtxRealNode(e, n); },
       };
   }
 
   // `reveal`: the choice was made outside the tree, so the tree has to open up to it.
   const selectRealNode = useCallback(async (node: NodeRef, reveal = false) => {
-    if (USE_MOCK) return;
+    if (USE_MOCK) return undefined;
     const mine = ++selectRequest.current;
     try {
       const nodeInfo = await ask<any>('select_node', sent(node));
-      if (mine !== selectRequest.current) return;   // a later click won
+      if (mine !== selectRequest.current) return undefined;   // a later click won
       if (nodeInfo) {
         setRealSelectedNode(nodeInfo);
         if (node.node_id === rootIdRef.current) {
@@ -285,14 +287,16 @@ Added: ${dateText(n.added_unix)}${n.is_dir ? '' : `\nCategory: ${CAT_LABEL[cat]}
       }
       if (reveal) void refreshTree(node);
       const crumbsData = await ask<any[]>('get_breadcrumb');
-      if (mine !== selectRequest.current) return;
+      if (mine !== selectRequest.current) return undefined;
       setRealCrumbs(crumbsData.map(c => ({
         label: c.name,
         path: c.node_id.toString(),
         snapshot: c.snapshot,
       })));
+      return nodeInfo;
     } catch (e) {
       if (mine === selectRequest.current) toast(String(e));
+      return undefined;
     }
   }, [ask, refreshTree, toast]);
 
@@ -307,9 +311,16 @@ Added: ${dateText(n.added_unix)}${n.is_dir ? '' : `\nCategory: ${CAT_LABEL[cat]}
     }
   }
 
-  function openCtxRealNode(e: React.MouseEvent, node: any) {
+  // A tile knows less than a row, so it is asked for first. That selects it, as a click does.
+  function openCtxTile(e: React.MouseEvent, tile: Tile) {
     e.preventDefault(); e.stopPropagation();
-    const mw = 232, mh = 292;
+    const at = { clientX: e.clientX, clientY: e.clientY };
+    void selectRealNode(tile, true).then(node => { if (node) openCtxRealNode(at, node, true); });
+  }
+
+  function openCtxRealNode(e: { clientX: number; clientY: number; preventDefault?: () => void; stopPropagation?: () => void }, node: any, fromMap = false) {
+    e.preventDefault?.(); e.stopPropagation?.();
+    const mw = 232, mh = 320;
     let x = e.clientX, y = e.clientY;
     if (x + mw > window.innerWidth)  x = window.innerWidth  - mw - 8;
     if (y + mh > window.innerHeight) y = window.innerHeight - mh - 8;
@@ -331,7 +342,7 @@ Added: ${dateText(n.added_unix)}${n.is_dir ? '' : `\nCategory: ${CAT_LABEL[cat]}
       catLabel: isFolder ? undefined : CAT_LABEL[cat],
       modifiedText: dateText(node.mtime_unix), addedText: dateText(node.added_unix),
     };
-st({ ctx: { x, y, file: fakeFile } });
+    st({ ctx: { x, y, file: fakeFile, folder: isFolder ? node.path : engineFolderOf(node.path), fromMap } });
   }
 
   async function refreshMainTreemap() {
@@ -361,6 +372,7 @@ st({ ctx: { x, y, file: fakeFile } });
           key: `m${i}`, cat,
           path: t.path, rest: t.node_id === zoomNodeId && rawTiles.length > 1,
           onClick: () => t.is_dir ? zoomRealNode(t) : selectRealNode(t, true),
+          onCtx: (e: React.MouseEvent) => openCtxTile(e, t),
           label: big,
           name: t.name,
           sizeText: formatSize(t.logical / (1024*1024*1024)),
@@ -423,6 +435,7 @@ st({ ctx: { x, y, file: fakeFile } });
           sizeText: formatSize(t.logical / (1024*1024*1024)),
           showLabel,
           onClick: () => selectRealNode(t, true),
+          onCtx: (e: React.MouseEvent) => openCtxTile(e, t),
           x: t.x,
           y: t.y,
           w: t.w,
@@ -576,6 +589,13 @@ st({ ctx: { x, y, file: fakeFile } });
       if (searchId !== currentSearchId.current) return;
       setSearchBytes(res.total_bytes);
       setSearchLoading(false);
+      const file = fileToShow.current;
+      fileToShow.current = null;
+      if (file !== null && res.count > 0) {
+        const index = (await ask<{ node_id: number }[]>('search_rows', { first: 0, count: Math.min(res.count, 2000) })).findIndex(r => r.node_id === file);
+        if (searchId !== currentSearchId.current) return;
+        if (index >= 0) setFileScroll({ index });
+      }
       const all = `${formatNum(res.matches)} files · ${formatSize(res.total_bytes / (1024*1024*1024))}`;
       setRealSearchFoot(res.count < res.matches ? `${all} · the first ${formatNum(res.count)} by ${SORT_TEXT[fileSort.key]} are listed` : all);
     } catch (e) {
@@ -611,7 +631,7 @@ st({ ctx: { x, y, file: fakeFile } });
           added: ageText(n.added_unix),
           path: parentPath,
           onClick: () => selectRealNode(n, true),
-          onCtx: (e: React.MouseEvent) => openCtxRealNode(e, { ...n, path: absPath }),
+          onCtx: (e: React.MouseEvent) => openCtxRealNode(e, n),
           onReveal: async () => {
             try {
               await invoke('show_in_folder', { path: absPath });
@@ -1811,6 +1831,7 @@ Modified: ${modifiedText}`,
                         searchFoot={searchFoot} searchHeadText={searchFoot}
                         dupSummaryShown={false} dupSummary=""
                         dupTagStyle={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 10, fontWeight: 700, color: 'var(--warn-tx, var(--warn))', background: 'var(--warn-bg)', borderRadius: 4, padding: '0 4px', flexShrink: 0 }}
+                        scrollTo={fileScroll}
                         selectedNodeId={realSelectedNode?.node_id}
                         selectedPath={USE_MOCK ? S.selectedPath : undefined}
                       />
@@ -2001,7 +2022,7 @@ Modified: ${modifiedText}`,
             }
             st({ ctx: null });
           }}
-          onReveal={() => {
+          onReveal={S.proView === 'map' ? undefined : () => {
             if (S.ctx?.file.path) {
               if (USE_MOCK) {
                 select(S.ctx.file.path);
@@ -2011,10 +2032,19 @@ Modified: ${modifiedText}`,
             }
             st({ proView: 'map', ctx: null });
           }}
-          onTree={USE_MOCK || S.proView === 'tree' ? undefined : () => {
+          onTree={USE_MOCK || (S.proView === 'tree' && !S.ctx.fromMap) ? undefined : () => {
             const f = S.ctx!.file;
             void selectRealNode({ node_id: f.id, snapshot: f.snapshot }, true);
             st({ mode: 'pro', proView: 'tree', ctx: null });
+          }}
+          onFiles={USE_MOCK || (S.proView === 'file' && !S.ctx.fromMap) ? undefined : () => {
+            const { file, folder } = S.ctx!;
+            void selectRealNode({ node_id: file.id, snapshot: file.snapshot }, true);
+            const query = inFolder(folder ?? '');
+            fileToShow.current = file.isFolder ? null : file.id;
+            if (S.proView === 'file' && query === S.searchQuery && !S.lensTag) void refreshSearch();      // nothing else asks for it
+            setSearchQueryInput(query);
+            st({ mode: 'pro', proView: 'file', searchQuery: query, lensTag: null, ctx: null });
           }}
           onCopy={async () => {
             const path = S.ctx?.file.full ?? '';

@@ -32,4 +32,10 @@ std::vector<std::string> grown_files(const FileStoreEpoch& epoch, const std::fil
 std::vector<std::string> changed_among(const FileStoreEpoch& epoch, const std::filesystem::path& root,
                                        std::span<const std::string> known_open, std::stop_token cancel = {});
 
+// Directories that could not be read when the epoch was made and can be now, as paths on the disk for reconcile_paths().
+// No history tells of them: nothing in them changed. A Mac under load refuses folders to a program that has every
+// right to them; so a folder of 73 GB was once saved as empty. Asks each, for three seconds at most, and begins
+// elsewhere for each epoch, so that all get their turn.
+std::vector<std::string> readable_again(const FileStoreEpoch& epoch, const std::filesystem::path& root, std::stop_token cancel = {});
+
 } // namespace wtng

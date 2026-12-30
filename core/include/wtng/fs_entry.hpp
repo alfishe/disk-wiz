@@ -23,7 +23,8 @@ struct FsEntry {
     std::uint64_t allocated = 0;    // 0 for directories and symlinks
     std::int64_t mtime_unix = 0;
     NodeFlags flags = NodeFlags::None;
-    std::uint32_t added = 0;        // when it appeared here, 0 if not known
+    std::uint32_t added = 0;        // when it came into this folder, 0 if not known; see arrivals.hpp
+    std::uint32_t created = 0;      // on macOS, as FileEvent::created
     Sharing sharing{};              // with other files
     std::uint64_t device = 0;       // 0 on Windows
     std::uint64_t inode = 0;        // 0 on Windows

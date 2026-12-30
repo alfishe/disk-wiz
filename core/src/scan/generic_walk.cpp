@@ -58,6 +58,8 @@ public:
             e.flags = NodeFlags::Directory;
             e.mtime_unix = top.mtime_unix;
             e.added = top.added;
+            e.created = top.created;
+            e.number = top.created != 0 ? top.inode : 0;
             sink.emit(e, top.name.empty() ? to_utf8(start) : top.name);
 
             walk(sink, start, key, top.device, cancel);
@@ -118,6 +120,10 @@ private:
                         ev.allocated = de.allocated;
                         ev.mtime_unix = de.mtime_unix;
                         ev.added = de.added;
+                        if (de.created != 0 && de.device == root_dev) {
+                            ev.created = de.created;
+                            ev.number = de.inode;
+                        }
                         ev.flags = de.flags;
                         ev.sharing = de.sharing;
                         sink.emit(ev, de.name);

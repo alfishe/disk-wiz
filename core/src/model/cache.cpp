@@ -17,7 +17,7 @@ namespace wtng {
 
 namespace {
 
-constexpr std::uint32_t kVersion = 7;     // 7: the files that may be run are marked; 6: what packed and sparse files take on NTFS
+constexpr std::uint32_t kVersion = 8;     // 8: a file that was only moved is not new (arrivals.hpp); 7: the files that may be run are marked; 6: what packed and sparse files take on NTFS
 
 // Helper to write a vector's raw memory buffer
 template <typename T, typename A>
@@ -96,6 +96,7 @@ bool write_epoch(const FileStoreEpoch& epoch, const std::filesystem::path& out_p
     if (!write_vec(os, idx.order)) return false;
 
     if (!write_vec(os, epoch.shared_files())) return false;
+    if (!write_vec(os, epoch.arrivals().points())) return false;
 
     // NameArena write
     if (!write_vec(os, epoch.names().heap())) return false;
@@ -247,16 +248,17 @@ EpochPtr deserialize_epoch(const std::filesystem::path& in_path, std::uint64_t g
     ChildIndex idx;
     NameArena names;
     std::vector<SharedFile> shared;
+    std::vector<Arrivals::Point> arrivals;
     if (!in.vec(cols.parent) || !in.vec(cols.name) || !in.vec(cols.logical) ||
         !in.vec(cols.allocated) || !in.vec(cols.mtime) ||
         !in.vec(cols.added) || !in.vec(cols.flags) ||
         !in.vec(cols.ext) || !in.vec(cols.subtree_logical) || !in.vec(cols.subtree_alloc) ||
         !in.vec(cols.subtree_files) || !in.vec(cols.subtree_dirs) || !in.vec(idx.first_child) ||
-        !in.vec(idx.child_count) || !in.vec(idx.order) || !in.vec(shared) || !in.vec(names.heap())) {
+        !in.vec(idx.child_count) || !in.vec(idx.order) || !in.vec(shared) || !in.vec(arrivals) || !in.vec(names.heap())) {
         return nullptr;
     }
     if (cols.parent.size() != node_count || names.heap().size() != name_heap_size ||
-        !valid_tree(cols, names.heap(), root_id) || !valid_sharing(cols, shared)) {
+        !valid_tree(cols, names.heap(), root_id) || !valid_sharing(cols, shared) || !Arrivals::valid(arrivals)) {
         return nullptr;
     }
 
@@ -265,6 +267,7 @@ EpochPtr deserialize_epoch(const std::filesystem::path& in_path, std::uint64_t g
         std::move(cols), std::move(names), std::move(idx),
         NodeId{root_id}, generation, std::move(checkpoint_id), std::move(shared));
     epoch->set_origin(taken, std::move(backend));
+    epoch->set_arrivals(Arrivals(std::move(arrivals)));
     epoch->apply_deltas({}, generation, epoch->checkpoint_id());
     return epoch;
 }

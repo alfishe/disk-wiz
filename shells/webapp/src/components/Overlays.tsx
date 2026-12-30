@@ -10,8 +10,9 @@ interface CtxMenuProps {
   ctx: CtxMenu;
   onClose: () => void;
   onFinder: () => void;
-  onReveal: () => void;
-  onTree?: () => void;       // absent in the tree itself
+  onReveal?: () => void;     // each is absent where it leads nowhere else
+  onTree?: () => void;
+  onFiles?: () => void;
   onCopy: () => void;
   onProps: () => void;
   onTrash?: () => void;
@@ -21,7 +22,7 @@ const CTX_ITEM: React.CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
   gap: 14, padding: '7px 13px', fontSize: 12.5, color: 'var(--tx)', cursor: 'pointer',
 };
-export const ContextMenu: React.FC<CtxMenuProps> = ({ ctx, onClose, onFinder, onReveal, onTree, onCopy, onProps, onTrash }) => {
+export const ContextMenu: React.FC<CtxMenuProps> = ({ ctx, onClose, onFinder, onReveal, onTree, onFiles, onCopy, onProps, onTrash }) => {
   const [hov, setHov] = React.useState<string | null>(null);
   const box = useFocusInside();
 
@@ -53,7 +54,8 @@ export const ContextMenu: React.FC<CtxMenuProps> = ({ ctx, onClose, onFinder, on
         <div style={{ padding: '5px 13px 7px', fontSize: 11.5, fontWeight: 700, color: 'var(--tx-hi)', borderBottom: '1px solid var(--bd)', marginBottom: 4 }}>{ctx.file.name}</div>
         {item('finder', IS_WINDOWS ? 'Show in Explorer' : 'Show in Finder', onFinder)}
         {onTree && item('tree', 'Show in Tree View', onTree)}
-        {item('reveal', 'Reveal in Treemap', onReveal)}
+        {onFiles && item('files', 'Show in File View', onFiles)}
+        {onReveal && item('reveal', 'Reveal in Treemap', onReveal)}
         {item('copy', 'Copy Path', onCopy)}
         {item('props', IS_WINDOWS ? 'Properties' : 'Get Info', onProps)}
         {onTrash && item('trash', IS_WINDOWS ? 'Move to Recycle Bin…' : 'Move to Trash…', onTrash)}

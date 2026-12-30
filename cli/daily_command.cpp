@@ -1,5 +1,7 @@
 #include "daily_command.hpp"
 
+#include "arguments.hpp"
+
 #include "wtng/daily.hpp"
 #include "wtng/fs_entry.hpp"
 #include "wtng/state_dir.hpp"
@@ -8,11 +10,6 @@
 #include <ctime>
 #include <string>
 #include <vector>
-
-#if defined(_WIN32)
-#  include <windows.h>
-#  include <shellapi.h>
-#endif
 
 namespace {
 
@@ -30,23 +27,6 @@ constexpr const char* kUsage =
     "Access in the System Settings, or those folders are missing from the daily sizes.\n"
 #endif
     ;
-
-// On Windows `argv` has lost what is not in the ANSI code page.
-std::vector<std::string> arguments(int argc, char** argv) {
-#if defined(_WIN32)
-    (void)argc;
-    (void)argv;
-    std::vector<std::string> out;
-    int n = 0;
-    if (wchar_t** wide = ::CommandLineToArgvW(::GetCommandLineW(), &n)) {
-        for (int i = 2; i < n; ++i) out.push_back(wtng::to_utf8(wide[i]));
-        ::LocalFree(wide);
-    }
-    return out;
-#else
-    return {argv + 2, argv + argc};
-#endif
-}
 
 std::string date(std::int64_t unix_time) {
     const std::time_t t = static_cast<std::time_t>(unix_time);

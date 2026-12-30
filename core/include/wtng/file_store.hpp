@@ -1,6 +1,7 @@
 // file_store.hpp — the columnar in-memory model and its mutable epoch (TDD 00 §4).
 #pragma once
 
+#include "wtng/arrivals.hpp"
 #include "wtng/column.hpp"
 #include "wtng/types.hpp"
 #include "wtng/delta_scanner.hpp"
@@ -91,8 +92,8 @@ public:
         return s ? s->full : allocated(n);
     }
     std::int64_t     mtime(NodeId) const noexcept;
-    // When the file appeared where it is, in Unix seconds; 0 if not known. Creation time on
-    // Windows and Linux, the "added" time on macOS.
+    // When the file came to this disk, in Unix seconds; 0 if not known. Creation time on Windows and Linux; on macOS
+    // the "added" time, taken back for a file that was only moved since (arrivals.hpp).
     std::uint32_t    added(NodeId) const noexcept;
     NodeFlags        flags(NodeId) const noexcept;
     bool             is_dir(NodeId) const noexcept;
@@ -116,6 +117,10 @@ public:
         taken_ = taken;
         backend_ = std::move(backend);
     }
+
+    // Which numbers of files were given out until when; empty where that is not known.
+    const Arrivals& arrivals() const noexcept { return arrivals_; }
+    void set_arrivals(Arrivals a) { arrivals_ = std::move(a); }
 
     // Full path materialized on demand by walking parents to the root (TDD 00 §4.3).
     std::string path_of(NodeId) const;
@@ -151,6 +156,7 @@ private:
     std::string   location_;
     std::int64_t  taken_ = 0;
     std::string   backend_;
+    Arrivals      arrivals_;
     std::vector<SharedFile> shared_;
 };
 
@@ -229,6 +235,8 @@ private:
     Column<FileKey> ids_;          // backend id per node (parallel to columns)
     Column<FileKey> parent_ids_;   // backend parent id per node
     IdIndex by_id_;
+    Column<std::uint32_t> created_;    // per node, only if a file says it (FileEvent::created)
+    Column<std::uint64_t> numbers_;    // the same of FileEvent::number
     std::vector<SharedFile> shared_;
 };
 

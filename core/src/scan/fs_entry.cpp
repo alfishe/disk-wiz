@@ -113,6 +113,7 @@ bool stat_entry(const fs::path& p, FsEntry& out) {
 #  if defined(__APPLE__)
     const mac::More more = mac::more_of(p.c_str(), st);
     out.added = more.added;
+    out.created = more.created;
     out.sharing = more.sharing;
     out.logical = more.logical;         // with every fork, as the scanners have it
     if (more.executable) out.flags |= NodeFlags::Executable;

@@ -9,6 +9,7 @@ export interface DrawnTile {
   color: string;
   tooltip?: string;
   onClick?: (() => void) | null;
+  onCtx?: (e: React.MouseEvent) => void;   // the right button, or the menu key for the tile that the arrow keys chose
   on?: boolean;                 // the selected one
 }
 
@@ -30,7 +31,7 @@ const Tiles = React.memo(<T extends DrawnTile>({ tiles, width, height, label }: 
       const box = { x: t.x + GAP, y: t.y + GAP, width: Math.max(0, t.w - GAP * 2), height: Math.max(0, t.h - GAP * 2) };
       const text = box.width > 10 && box.height > 10 ? label(t) : null;
       return (
-        <g key={t.key} className="tile" onClick={t.onClick ?? undefined}>
+        <g key={t.key} className="tile" onClick={t.onClick ?? undefined} onContextMenu={t.onCtx}>
           <rect {...box} fill={t.color} stroke={t.on ? '#ffffff' : undefined} strokeWidth={t.on ? 2 : undefined}>
             <title>{t.tooltip}</title>
           </rect>
@@ -89,6 +90,7 @@ const MapTiles = <T extends DrawnTile>(props: Props<T>) => {
 
   return (
     <div role="group" aria-label="Map: arrow keys choose, Enter opens" tabIndex={0} onKeyDown={onKeyDown}
+      onContextMenu={e => { if (e.target === e.currentTarget) tile?.onCtx?.(e); }}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={{ position: 'absolute', inset: 0 }}>
       <Tiles {...props} />
       {tile && (

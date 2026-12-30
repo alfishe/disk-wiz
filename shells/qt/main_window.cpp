@@ -173,6 +173,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         const QModelIndex idx = model_->indexFor(nodeId);
         if (idx.isValid()) { tree_->setCurrentIndex(idx); tree_->scrollTo(idx); }
     });
+    connect(treemap_, &TreemapWidget::menuAsked, this, &MainWindow::map_menu);
     connect(treemap_, &TreemapWidget::rootChanged, this, [this] {
         const auto ep = session_epoch_;
         up_->setEnabled(ep && treemap_->root() != ep->root());
@@ -457,17 +458,41 @@ void MainWindow::scan_now(const std::filesystem::path& path, Read how, bool offe
 
 void MainWindow::tree_menu(const QPoint& at) {
     const QModelIndex index = tree_->indexAt(at);
-    if (!index.isValid() || !session_epoch_) return;
+    if (index.isValid() && session_epoch_) menu_for(wtng::NodeId{quint32(index.internalId())})->popup(tree_->viewport()->mapToGlobal(at));
+}
+
+void MainWindow::map_menu(quint32 id, const QPoint& at) {
+    if (!session_epoch_) return;
+    const wtng::NodeId node{id};
+    QMenu* const menu = menu_for(node);
+    const QByteArray inside = QByteArray::fromStdString(session_epoch_->path_of(node));
+    auto* show = new QAction("Show in Folders", menu);
+    connect(show, &QAction::triggered, this, [this, inside] {
+        show_in_tree(inside);
+        tree_->setFocus();
+    });
+    menu->insertAction(menu->actions().value(0), show);
+    menu->popup(at);
+}
+
+QMenu* MainWindow::menu_for(wtng::NodeId node) {
     // Now, not when an entry is chosen: a new snapshot may come while the menu is open.
-    const wtng::NodeId node{quint32(index.internalId())};
     const std::filesystem::path path = wtng::place_on_disk(*session_epoch_, node);
     const QByteArray inside = QByteArray::fromStdString(session_epoch_->path_of(node));
     auto* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
+    // A file: the folder that it is in, with the file selected.
+    const bool file = !session_epoch_->is_dir(node);
+    const QByteArray folder = file ? QByteArray::fromStdString(session_epoch_->path_of(session_epoch_->parent(node))) : inside;
+    menu->addAction("Show in Files", this, [this, folder, chosen = file ? inside : QByteArray()] {
+        files_->show_folder(folder, chosen);
+        tabs_->setCurrentWidget(files_);
+        files_->list()->setFocus();
+    });
     menu->addAction(show_in_file_manager_text(), this, [path] { show_in_file_manager(path); });
     menu->addAction("Copy Path", this, [path] { QGuiApplication::clipboard()->setText(QString::fromStdU16String(path.u16string())); });
     if (kOfferTrash) menu->addAction(QString::fromUtf8("Move to %1\u2026").arg(trash_name()), this, [this, inside] { trash(inside); })->setEnabled(node != session_epoch_->root());
-    menu->popup(tree_->viewport()->mapToGlobal(at));
+    return menu;
 }
 
 void MainWindow::trash(const QByteArray& path) {

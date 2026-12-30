@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <ctime>
 #include <unordered_map>
 
 #if !defined(_WIN32)
@@ -333,6 +334,12 @@ std::size_t FileStoreEpoch::apply_deltas(std::span<const DeltaEvent> deltas,
         }
     }
 
+    std::uint64_t newest = 0;
+    for (const auto& d : deltas) {
+        if (d.number < Arrivals::kNumbersEnd) newest = std::max(newest, d.number);
+    }
+    arrivals_.note(newest, taken_);
+
     shared_.clear();
     for (const auto& [node, f] : shared) shared_.push_back(f);
     compact();
@@ -470,6 +477,14 @@ void StoreBuilder::add(const FileEvent& e, std::string_view name) {
     cols_.ext.push_back(ExtId{0});
     ids_.push_back(e.id);
     parent_ids_.push_back(e.parent_id);
+    if (e.created != 0 || !created_.empty()) {
+        created_.resize(id);        // zeros for those before the first that says it
+        created_.push_back(e.created);
+    }
+    if (e.number != 0 || !numbers_.empty()) {
+        numbers_.resize(id);
+        numbers_.push_back(e.number);
+    }
     if (e.sharing.group != 0 && !has(e.flags, NodeFlags::Directory)) shared_.push_back({id, e.sharing.guessed, e.sharing.group, e.allocated});
     // If a duplicate FileKey is inserted, the freeze pass will only resolve the latest
     // one (the index overwrites). Earlier nodes with the same key become orphans. Backends
@@ -522,10 +537,25 @@ EpochPtr StoreBuilder::freeze(std::uint64_t generation, std::string checkpoint_i
         for (std::size_t c : chain) state[c] = 2;
     }
 
+    // 3) Files that were only moved did not come when they were put into their folder.
+    Arrivals arrivals;
+    if (!created_.empty()) {
+        std::vector<bool> shares(n);
+        for (const SharedFile& f : shared_) shares[f.node] = true;
+        const auto number = [&](std::size_t i) { return !numbers_.empty() && numbers_[i] != 0 ? numbers_[i] : ids_[i]; };
+        arrivals = Arrivals::of(n, [&](std::size_t i) {
+            const bool witness = cols_.allocated[i] > 0 && !has(cols_.flags[i], NodeFlags::Directory) && !shares[i];
+            return Arrivals::Seen{number(i), created_[i], cols_.added[i], witness};
+        }, std::time(nullptr));
+        for (std::size_t i = 0; i < n; ++i) cols_.added[i] = arrivals.settle(number(i), created_[i], cols_.added[i]);
+    }
+
     // What only the scan needed goes first, so that both are never there at once.
     by_id_ = {};
     ids_ = {};
     parent_ids_ = {};
+    created_ = {};
+    numbers_ = {};
     state = {};
     trim(cols_, names_);
     detail::settle_sharing(cols_, names_, shared_);
@@ -535,6 +565,7 @@ EpochPtr StoreBuilder::freeze(std::uint64_t generation, std::string checkpoint_i
     auto epoch = std::make_shared<FileStoreEpoch>(
         std::move(cols_), std::move(names_), std::move(idx), root, generation, std::move(checkpoint_id),
         std::move(shared_));
+    epoch->set_arrivals(std::move(arrivals));
     // builder is single-use; leave members moved-from
     return epoch;
 }

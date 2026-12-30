@@ -4,6 +4,7 @@
 #pragma once
 
 #include "wtng/history.hpp"
+#include "wtng/session.hpp"
 
 #include <filesystem>
 #include <functional>
@@ -65,11 +66,19 @@ std::string daily_root(const std::filesystem::path&);
 int run_quietly(const std::vector<std::string>& command);
 std::filesystem::path this_program();      // for an AppImage: its file, not where it is mounted
 
+// Gives the session the folder as it is now: the saved scan brought up to date, or else a new one, saved for the next time.
+ScanError scan_up_to_date(Session&, const std::filesystem::path& root, ScanStats&, ScanProgress* = nullptr);
+
+// Whether both times are on one day of the calendar of this computer.
+bool same_day(std::int64_t a, std::int64_t b);
+
 // What `daily run` does for one folder.
 struct DailyResult {
     Kept kept = Kept::Failed;
     std::string problem;        // why it failed
 };
+// Known if a state of the same day is there, whoever has kept it. By the calendar and not by the hours between: a state
+// of yesterday afternoon must not take the place of the one of today at noon.
 DailyResult keep_today(const std::filesystem::path& root, const History&, std::int64_t now);
 // All of `daily run` for a program without a console: every folder of the list. The exit code.
 int run_daily() noexcept;

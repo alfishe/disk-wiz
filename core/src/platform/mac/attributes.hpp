@@ -2,7 +2,8 @@
 // and with which files it shares its bytes. For the scanners and for fs_entry alike.
 //
 // The creation time does not tell the first: setting an old mtime, as unpacking an archive and `cp -p`
-// do, moves it back too. The "added" time of the directory entry does, and nothing sets it back.
+// do, moves it back too. The "added" time of the directory entry does, and nothing sets it back. A move to another
+// folder sets it, so the creation time goes along for arrivals.hpp to tell the two apart.
 #pragma once
 
 #include "wtng/types.hpp"
@@ -23,6 +24,9 @@ namespace wtng::mac {
 inline std::uint32_t added_of(const struct timespec& created, const struct timespec& added) {
     return std::max(added_seconds(created.tv_sec), added_seconds(added.tv_sec));
 }
+
+// For arrivals.hpp, see FileEvent::created: 0 for a file with several names.
+inline std::uint32_t created_of(std::uint32_t names, const struct timespec& created) { return names > 1 ? 0 : added_seconds(created.tv_sec); }
 
 // Takes the attributes in the order in which the system packs them.
 class Unpacker {
@@ -66,6 +70,7 @@ inline bool may_be_run(std::uint32_t mode) { return (mode & (S_IXUSR | S_IXGRP |
 
 struct More {
     std::uint32_t added = 0;
+    std::uint32_t created = 0;
     Sharing sharing;
     bool executable = false;    // a file that somebody may run, on a file system that keeps such rights
     // What a file is long with all its forks, as a listing of its folder has it: `st_size` is the data alone, and a
@@ -82,6 +87,7 @@ inline More more_of(const char* path, const struct stat& st, const bool* rights_
     want.forkattr = ATTR_CMNEXT_CLONEID | ATTR_CMNEXT_EXT_FLAGS;
     alignas(8) char got[128] = {};
     More more;
+    more.created = created_of(S_ISREG(st.st_mode) ? st.st_nlink : 1, st.st_birthtimespec);
     more.logical = S_ISREG(st.st_mode) && st.st_size > 0 ? static_cast<std::uint64_t>(st.st_size) : 0;
     more.executable = S_ISREG(st.st_mode) && may_be_run(st.st_mode) && (rights_kept ? *rights_kept : keeps_rights_at(path));
     if (::getattrlistat(AT_FDCWD, path, &want, got, sizeof got, FSOPT_NOFOLLOW | FSOPT_ATTR_CMN_EXTENDED) != 0) {
@@ -154,6 +160,7 @@ inline bool unpack_entry(const char* entry, std::uint64_t device, FileEvent& ev,
     ev.allocated = allocated > 0 ? static_cast<std::uint64_t>(allocated) : 0;
     ev.mtime_unix = modified.tv_sec;
     ev.added = added_of(created, added);
+    ev.created = created_of(type == VREG ? links : 1, created);
     if (flags & SF_DATALESS) ev.flags |= NodeFlags::Placeholder;
     if (flags & UF_COMPRESSED) ev.flags |= NodeFlags::Compressed;
     if (mounted) {

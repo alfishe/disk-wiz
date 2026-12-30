@@ -48,8 +48,8 @@ public:
 
     std::vector<std::int64_t> times(const std::string& root) const;   // ascending
     // Whether a snapshot of this time would add something: none is stored within `apart` seconds of it. By the hour, so
-    // that what was deleted or grew "in the last six hours" has an answer; the job of every day asks for a day apart.
-    static constexpr std::int64_t kHourApart = 50 * 60, kDayApart = 20 * 3600;
+    // that what was deleted or grew "in the last six hours" has an answer.
+    static constexpr std::int64_t kHourApart = 50 * 60;
     bool wants(const std::string& root, std::int64_t taken, std::int64_t apart = kHourApart) const;
     // Also drops what is too dense: after 48 hours one point a day stays, after 35 days one a week, after 400 days one
     // in 30 days.

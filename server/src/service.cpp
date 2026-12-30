@@ -27,7 +27,6 @@
 #include <list>
 #include <map>
 #include <mutex>
-#include <sstream>
 #include <thread>
 
 namespace wtng::server {
@@ -1497,8 +1496,8 @@ struct Service::Impl {
     static std::vector<std::string> take_origins(std::string& query) {
         std::vector<std::string> wanted;
         std::string others;
-        std::istringstream terms(query);
-        for (std::string term; terms >> term;) {
+        for (const std::string_view word : query_words(query)) {
+            const std::string term(word);
             if (!term.starts_with("from:")) { others += (others.empty() ? "" : " ") + term; continue; }
             if (term.size() == 5) {
                 throw ApiError(400, "invalid_argument", "`from:` needs a part of an address.", "from:github.com, or from:* for every downloaded file.");
@@ -1510,11 +1509,11 @@ struct Service::Impl {
     }
 
     static void check_labels(std::string_view query) {
-        const auto blank = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
-        while (!query.empty()) {
-            const auto end = std::find_if(query.begin(), query.end(), blank);
-            const std::string_view term = query.substr(0, static_cast<std::size_t>(end - query.begin()));
-            query.remove_prefix(std::min(query.size(), term.size() + 1));
+        for (const std::string_view term : query_words(query)) {
+            // The paths there are those of a snapshot, which an agent never sees: it would find nothing and believe that.
+            if (term.starts_with("in:")) {
+                throw ApiError(400, "invalid_argument", "`in:` is a word of the windows.", "Give the folder as `path`.");
+            }
             const std::string_view name = term.substr(std::min<std::size_t>(term.size(), 4));
             // `added<6x` would be searched as a part of a name, and find nothing.
             for (const std::string_view word : {"added", "age"}) {

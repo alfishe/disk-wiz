@@ -7,13 +7,14 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
 namespace wtng {
 
 // The column a view is sorted by. Percent sorts identically to Logical (it is a ratio of it).
-// Added: when it appeared where it is. Category and App: by the text shown for them.
+// Added: when it came to this disk. Category and App: by the text shown for them.
 enum class SortKey { Name, Logical, Allocated, Files, Mtime, Added, Category, App, Folders };
 
 // Returns the children of `node`, sorted by `key`. Ascending or descending. The sort is
@@ -35,6 +36,10 @@ struct SearchResult {
 SearchResult search_files(const FileStoreEpoch&, const Labels* labels, std::string_view query, std::uint32_t max_results,
                           SortKey key = SortKey::Logical, bool ascending = false);
 bool search_needs_labels(std::string_view query);
+// The words of a query, as they stand in it. White space ends a word, but not inside the quotes of `in:"..."`.
+std::vector<std::string_view> query_words(std::string_view query);
+// The word that names all files below a folder of the snapshot, by its path_of(): in:"Data/My ""own"" folder".
+std::string query_in_folder(std::string_view path);
 // The shortest time, in seconds, that the query wants a file to be younger than ("added<6h", "age<=2"); none if no word
 // of it asks that. A snapshot that is to answer such a query must not be old against that time.
 std::optional<std::int64_t> search_period(std::string_view query);

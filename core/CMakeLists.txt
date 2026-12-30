@@ -3,6 +3,7 @@
 
 set(WTNG_CORE_SOURCES
   src/types.cpp
+  src/model/arrivals.cpp
   src/model/file_store.cpp
   src/model/sharing.cpp          # bytes that several files have in common are counted once
   src/model/cache.cpp
@@ -27,6 +28,7 @@ set(WTNG_CORE_SOURCES
   src/model/history.cpp          # the sizes of earlier days, and what changed since
   src/model/daily.cpp            # a state for the history every day, through the system's scheduler
   src/model/recent.cpp
+  src/model/cleanup.cpp          # what could go: caches, old temporary files, piles of copies
   src/model/spent.cpp           # what appeared or changed since a moment
   src/ntfs/usn.cpp               # reading the USN change journal through a read callback
   src/ntfs/mft_volume.cpp        # finding and reading the $MFT through a read callback

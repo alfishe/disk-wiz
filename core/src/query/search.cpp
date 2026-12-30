@@ -104,28 +104,25 @@ bool parse_days_filter(std::string_view word, std::string_view term, std::string
     return true;
 }
 
-std::vector<std::string_view> split_query(std::string_view query) {
-    std::vector<std::string_view> tokens;
-    size_t start = 0;
-    while (start < query.size()) {
-        while (start < query.size() && is_space(query[start])) {
-            start++;
-        }
-        if (start >= query.size()) break;
-        size_t end = start;
-        while (end < query.size() && !is_space(query[end])) {
-            end++;
-        }
-        tokens.push_back(query.substr(start, end - start));
-        start = end;
+constexpr std::string_view kIn = "in:";
+
+// The path of `in:path` or `in:"a path"`, where "" stands for a quote. What follows the closing quote belongs to no path.
+std::optional<std::string> folder_of(std::string_view word) {
+    if (!word.starts_with(kIn)) return std::nullopt;
+    word.remove_prefix(kIn.size());
+    if (!word.starts_with('"')) return std::string(word);
+    std::string path;
+    for (std::size_t i = 1; i < word.size(); ++i) {
+        if (word[i] == '"' && (i + 1 == word.size() || word[++i] != '"')) break;
+        path += word[i];
     }
-    return tokens;
+    return path;
 }
 
-// For each directory, whether it or an ancestor has `term` in its name. Filled on demand,
+// For each directory, whether it or an ancestor is what a term asks for. Filled on demand,
 // so a search walks every directory once per term instead of once per file below it.
 struct DirHits {
-    std::string_view term;
+    std::string_view term;             // as it stands in the query: its place there tells it from the others
     std::vector<std::uint8_t> state;   // 0 unknown, 1 no, 2 yes
 };
 
@@ -136,6 +133,16 @@ struct PathEvaluator {
 
     // True if a directory above the file (the root included) has `token` in its name.
     bool contains_nocase_search(std::string_view token) const {
+        return any_above(token, [&](NodeId dir) { return contains_nocase(epoch->name(dir), token); });
+    }
+
+    // True if the file is below the folder `top`, or is that itself.
+    bool is_below(std::string_view token, NodeId top) const {
+        return top != kInvalidNode && (id == top || any_above(token, [&](NodeId dir) { return dir == top; }));
+    }
+
+    template <typename Wanted>
+    bool any_above(std::string_view token, Wanted wanted) const {
         DirHits* hits = nullptr;
         for (auto& h : *cache) {
             if (h.term.data() == token.data() && h.term.size() == token.size()) { hits = &h; break; }
@@ -151,7 +158,7 @@ struct PathEvaluator {
         NodeId curr = dir;
         for (; curr != kInvalidNode; curr = epoch->parent(curr)) {
             if (hits->state[raw(curr)] != 0) { result = hits->state[raw(curr)]; break; }
-            if (contains_nocase(epoch->name(curr), token)) { result = hits->state[raw(curr)] = 2; break; }
+            if (wanted(curr)) { result = hits->state[raw(curr)] = 2; break; }
             if (curr == epoch->root()) break;
         }
         // Everything between the file and where the walk stopped shares the answer.
@@ -197,7 +204,7 @@ bool holds(Op op, T value, T wanted) {
 
 // One word of a query, understood once and then asked of every file.
 struct Term {
-    enum class Kind { Nothing, Everything, Category, App, Without, Size, Age, AgeAdded, PathLonger, AnyOf, Name, Text };
+    enum class Kind { Nothing, Everything, Category, App, Inside, Without, Size, Age, AgeAdded, PathLonger, AnyOf, Name, Text };
     struct Choice { std::string_view text; bool glob; };
 
     Kind kind = Kind::Nothing;
@@ -208,6 +215,8 @@ struct Term {
     Category category = Category::Other;
     AppId app = AppId::None;
     std::vector<Choice> choices;
+    std::string folder;                 // Inside: its path,
+    NodeId top = kInvalidNode;          // and what that is in the snapshot
 };
 
 bool is_glob(std::string_view s) { return s.find_first_of("*?") != std::string_view::npos; }
@@ -223,6 +232,11 @@ Term understand(std::string_view token) {
     }
     if (token.starts_with("app:")) {
         if (const auto app = app_by_name(token.substr(4))) { t.kind = Kind::App; t.app = *app; }
+        return t;
+    }
+    if (auto folder = folder_of(token)) {
+        t.kind = Kind::Inside;
+        t.folder = std::move(*folder);
         return t;
     }
     if (token[0] == '!') {
@@ -268,6 +282,7 @@ bool matches(const Term& t, const FileStoreEpoch& ep, NodeId id, std::int64_t no
         case Term::Kind::Everything: return true;
         case Term::Kind::Category:   return label->category == t.category;
         case Term::Kind::App:        return label->app == t.app;
+        case Term::Kind::Inside:     return path.is_below(t.text, t.top);
         case Term::Kind::Without:    return !contains_nocase(ep.name(id), t.text) && !path.contains_nocase_search(t.text);
         case Term::Kind::Size:       return holds(t.op, ep.logical(id), t.number);
         case Term::Kind::Age:        return age_is(ep.mtime(id));
@@ -324,14 +339,35 @@ void keep_first(std::vector<NodeId>& files, std::size_t limit, bool ascending, R
 
 } // namespace
 
+std::vector<std::string_view> query_words(std::string_view query) {
+    std::vector<std::string_view> words;
+    for (std::size_t start = 0; start < query.size();) {
+        if (is_space(query[start])) { ++start; continue; }
+        std::size_t end = start;
+        bool quoted = false;
+        // A doubled quote closes and opens again, which comes to the same.
+        const bool may_quote = query.substr(start).starts_with(kIn) && query.substr(start + kIn.size()).starts_with('"');
+        for (; end < query.size() && (quoted || !is_space(query[end])); ++end) quoted ^= may_quote && query[end] == '"';
+        words.push_back(query.substr(start, end - start));
+        start = end;
+    }
+    return words;
+}
+
+std::string query_in_folder(std::string_view path) {
+    std::string word = std::string(kIn) + '"';
+    for (const char c : path) word.append(c == '"' ? 2 : 1, c);
+    return word + '"';
+}
+
 bool search_needs_labels(std::string_view query) {
-    const auto tokens = split_query(query);
+    const auto tokens = query_words(query);
     return std::any_of(tokens.begin(), tokens.end(), [](std::string_view t) { return about_labels(understand(t)); });
 }
 
 std::optional<std::int64_t> search_period(std::string_view query) {
     std::optional<std::int64_t> shortest;
-    for (const std::string_view token : split_query(query)) {
+    for (const std::string_view token : query_words(query)) {
         const Term t = understand(token);
         if (t.kind != Term::Kind::Age && t.kind != Term::Kind::AgeAdded) continue;
         if (t.op != Op::Less && t.op != Op::LessEqual) continue;
@@ -344,7 +380,10 @@ std::optional<std::int64_t> search_period(std::string_view query) {
 SearchResult search_files(const FileStoreEpoch& ep, const Labels* labels, std::string_view query, std::uint32_t max_results,
                           SortKey key, bool ascending) {
     std::vector<Term> terms;
-    for (const std::string_view token : split_query(query)) terms.push_back(understand(token));
+    for (const std::string_view token : query_words(query)) {
+        terms.push_back(understand(token));
+        if (Term& t = terms.back(); t.kind == Term::Kind::Inside) t.top = ep.find_by_path(t.folder);
+    }
     const std::int64_t now = std::time(nullptr);
     const auto n = ep.node_count();
     if (!labels && (key == SortKey::Category || key == SortKey::App || std::any_of(terms.begin(), terms.end(), about_labels))) return {};

@@ -159,6 +159,22 @@ FullScan full_scan(const ScanTarget& target, const ScanOptions& opts, std::uint6
         if (!grown.empty()) r.epoch->apply_deltas(reconcile_paths(*r.epoch, root, grown, grown), generation, r.epoch->checkpoint_id());
     }
 #endif
+    // What was refused is asked for once more, and again as long as that opens anything: also what lies below it.
+    bool more = false;
+    for (int round = 0; round < 5 && !target.roots.empty() && r.epoch->node_count() > 0 && !opts.cancel.stop_requested(); ++round) {
+        const auto opened = readable_again(*r.epoch, target.roots[0], opts.cancel);
+        if (opened.empty()) break;
+        r.epoch->apply_deltas(reconcile_paths(*r.epoch, target.roots[0], opened), generation, r.epoch->checkpoint_id());
+        more = true;
+    }
+    if (more) {
+        const NodeId top = r.epoch->root();
+        const auto& flags = r.epoch->columns().flags;
+        r.stats.files = r.epoch->subtree_files(top);
+        r.stats.dirs = r.epoch->subtree_dirs(top);
+        r.stats.bytes_logical = r.epoch->subtree_logical(top);
+        r.stats.unreadable = static_cast<std::uint64_t>(std::count_if(flags.begin(), flags.end(), [](NodeFlags f) { return has(f, NodeFlags::AccessDenied); }));
+    }
     if (r.epoch->node_count() > 0) r.stats.bytes_allocated = r.epoch->subtree_allocated(r.epoch->root());   // shared bytes once
     return r;
 }
@@ -303,6 +319,9 @@ ScanError Session::catch_up(const std::vector<std::filesystem::path>& roots,
         const auto grown = grown_files(*base, root, files_being_written(root, opts.cancel), opts.cancel);
         if (opts.cancel.stop_requested()) return ScanError::Cancelled;
         sink.paths.insert(sink.paths.end(), grown.begin(), grown.end());
+        const auto opened = readable_again(*base, root, opts.cancel);
+        if (opts.cancel.stop_requested()) return ScanError::Cancelled;
+        sink.paths.insert(sink.paths.end(), opened.begin(), opened.end());
         if (!sink.paths.empty()) {
             const auto deltas = reconcile_paths(*base, root, sink.paths, grown);
             applied_events = static_cast<uint32_t>(impl_->patch(base, root, deltas, sink.checkpoint));

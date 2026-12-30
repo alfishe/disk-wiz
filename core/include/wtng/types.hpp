@@ -91,6 +91,11 @@ struct FileEvent {
     std::uint16_t name_len = 0;    // bytes of name (in the batch's name blob)
     std::uint32_t added = 0;       // when it appeared here, see added_seconds()
     Sharing       sharing{};       // `allocated` is the whole size all the same
+    // Only from a system where moving a file sets `added`: when the file says it was made, and its number, which rises
+    // with each new file (0: `id` is that number). The builder then finds out which were only moved (arrivals.hpp).
+    // Not of a file with several names: each of them came in its own time.
+    std::uint32_t created = 0;
+    std::uint64_t number = 0;
 };
 
 // ---- scan inputs / outputs ------------------------------------------------------------

@@ -287,7 +287,7 @@ static ScanError run_parallel_scan(const std::string& start_path, uint64_t start
 std::string history_id(const std::filesystem::path& root) {
     struct stat st;
     if (::stat(root.c_str(), &st) != 0) return {};
-    if (CFUUIDRef uuid = ::FSEventsCopyUUIDForDevice(st.st_dev)) {
+    if (CFUUIDRef uuid = ::FSEventsCopyUUIDForDevice(mac::volume_with_the_changes(root).value_or(st.st_dev))) {
         CFStringRef text = ::CFUUIDCreateString(kCFAllocatorDefault, uuid);
         char buf[64] = {};
         const bool ok = text && ::CFStringGetCString(text, buf, sizeof buf, kCFStringEncodingUTF8);
@@ -320,6 +320,37 @@ std::optional<mac::HistoryPlace> usable_checkpoint(const std::string& checkpoint
     return place;
 }
 
+// A stream of what changed below `root` after the event `since`, not started yet. What stands before a path that it tells
+// goes to `before`. Null if the system has none.
+FSEventStreamRef open_history(const std::filesystem::path& root, FSEventStreamCallback callback, void* info, FSEventStreamEventId since, std::string& before) {
+    constexpr double kLatency = 0.1;
+    constexpr FSEventStreamCreateFlags kFlags = kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer;
+    FSEventStreamContext context{};
+    context.info = info;
+    const auto of = [&](const char* path, const auto& create) {
+        CFStringRef text = ::CFStringCreateWithCString(kCFAllocatorDefault, path, kCFStringEncodingUTF8);
+        if (!text) return FSEventStreamRef{};
+        CFArrayRef paths = ::CFArrayCreate(kCFAllocatorDefault, reinterpret_cast<const void**>(&text), 1, &kCFTypeArrayCallBacks);
+        const FSEventStreamRef stream = create(paths);
+        ::CFRelease(paths);
+        ::CFRelease(text);
+        return stream;
+    };
+    before.clear();
+    if (const auto volume = mac::volume_with_the_changes(root)) {
+        const FSEventStreamRef stream = of("", [&](CFArrayRef paths) {
+            return ::FSEventStreamCreateRelativeToDevice(kCFAllocatorDefault, callback, &context, *volume, paths, since, kLatency, kFlags);
+        });
+        if (stream) {
+            before = "/";
+            return stream;
+        }
+    }
+    return of(root.c_str(), [&](CFArrayRef paths) {
+        return ::FSEventStreamCreate(kCFAllocatorDefault, callback, &context, paths, since, kLatency, kFlags | kFSEventStreamCreateFlagWatchRoot);
+    });
+}
+
 // Ends a stream and its queue; no callback runs afterwards, so what it writes to may go. On the queue itself, where the
 // stream does its work: ended from another thread in the middle of that, FSEvents released a dispatch object that was
 // suspended, and libdispatch ended the process (SIGTRAP, about one catch-up in 3000 under load).
@@ -338,6 +369,7 @@ struct FSEventContextData {
     uint64_t changed_files;
     const ScanTarget* target;
     uint64_t told;      // these were told by the last read
+    std::string before; // stands before every path
 };
 
 static void fsevents_callback(ConstFSEventStreamRef streamRef,
@@ -360,7 +392,7 @@ static void fsevents_callback(ConstFSEventStreamRef streamRef,
             (eventFlags[i] & kFSEventStreamEventFlagItemModified) ||
             (eventFlags[i] & kFSEventStreamEventFlagItemRenamed)) {
             
-            std::string path_str = paths[i];
+            std::string path_str = ctx->before + paths[i];
             if (ctx->target && !ctx->target->roots.empty()) {
                 const std::string& root_str = ctx->target->roots[0].string();
                 if (path_str.starts_with("/Volumes/") && !root_str.starts_with("/Volumes/")) {
@@ -410,25 +442,8 @@ public:
         const auto since = usable_checkpoint(opts.checkpoint, target.roots[0]);
         if (!since) return ScanError::NoCache;
 
-        CFStringRef rootStr = CFStringCreateWithCString(kCFAllocatorDefault, target.roots[0].c_str(), kCFStringEncodingUTF8);
-        CFArrayRef pathsToWatch = CFArrayCreate(NULL, (const void **)&rootStr, 1, NULL);
-
-        FSEventContextData ctx_data{ dispatch_semaphore_create(0), 0, &target, since->told };
-        FSEventStreamContext ctx = {0};
-        ctx.info = &ctx_data;
-
-        FSEventStreamRef stream = FSEventStreamCreate(
-            NULL,
-            &fsevents_callback,
-            &ctx,
-            pathsToWatch,
-            since->from,
-            0.1, 
-            kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot
-        );
-
-        CFRelease(pathsToWatch);
-        CFRelease(rootStr);
+        FSEventContextData ctx_data{ dispatch_semaphore_create(0), 0, &target, since->told, {} };
+        const FSEventStreamRef stream = open_history(target.roots[0], &fsevents_callback, &ctx_data, since->from, ctx_data.before);
 
         if (!stream) {
             dispatch_release(ctx_data.sema);
@@ -481,25 +496,8 @@ public:
         const auto since = usable_checkpoint(opts.checkpoint, target.roots[0]);
         if (!since) return ScanError::NoCache;
 
-        CFStringRef rootStr = CFStringCreateWithCString(kCFAllocatorDefault, target.roots[0].c_str(), kCFStringEncodingUTF8);
-        CFArrayRef pathsToWatch = CFArrayCreate(NULL, (const void **)&rootStr, 1, NULL);
-
         FSEventScanContext ctx_data{dispatch_semaphore_create(0), {sink, opts, cancel}};
-        FSEventStreamContext ctx = {0};
-        ctx.info = &ctx_data;
-
-        FSEventStreamRef stream = FSEventStreamCreate(
-            NULL,
-            &fsevents_scan_callback,
-            &ctx,
-            pathsToWatch,
-            since->from,
-            0.1, 
-            kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot
-        );
-
-        CFRelease(pathsToWatch);
-        CFRelease(rootStr);
+        const FSEventStreamRef stream = open_history(target.roots[0], &fsevents_scan_callback, &ctx_data, since->from, ctx_data.read.before);
 
         if (!stream) {
             dispatch_release(ctx_data.sema);
@@ -582,7 +580,9 @@ public:
             root_ev.parent_id = root_ino;
             root_ev.flags = NodeFlags::Directory;
             root_ev.mtime_unix = st.st_mtime;
-            root_ev.added = mac::more_of(start.c_str(), st).added;
+            const mac::More more = mac::more_of(start.c_str(), st);
+            root_ev.added = more.added;
+            root_ev.created = more.created;
             sink.emit(root_ev, start.filename().empty() ? start.string() : start.filename().string());
 
             ScanError err = run_parallel_scan(start_str, root_ino, st.st_dev, opts, sink, cancel);
@@ -733,7 +733,9 @@ public:
             root_ev.parent_id = root_ino;
             root_ev.flags = NodeFlags::Directory;
             root_ev.mtime_unix = st.st_mtime;
-            root_ev.added = mac::more_of(start.c_str(), st).added;
+            const mac::More more = mac::more_of(start.c_str(), st);
+            root_ev.added = more.added;
+            root_ev.created = more.created;
             sink.emit(root_ev, start.filename().empty() ? start.string() : start.filename().string());
 
             std::unordered_set<uint64_t> visited_dirs;
@@ -852,6 +854,7 @@ public:
                     const mac::More more = mac::more_of(node->fts_accpath, *node->fts_statp, &rights_kept);
                     if (more.executable) ev.flags |= NodeFlags::Executable;
                     ev.added = more.added;
+                    ev.created = more.created;
                     ev.sharing = more.sharing;
                     if (S_ISREG(node->fts_statp->st_mode)) ev.logical = more.logical;    // with every fork
                     if (node->fts_statp->st_flags & SF_DATALESS) {

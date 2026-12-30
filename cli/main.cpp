@@ -5,6 +5,7 @@
 // process then uses the fast NTFS MFT scanner instead of the slow generic walker.
 #include "coverage_command.hpp"
 #include "daily_command.hpp"
+#include "report_command.hpp"
 #include "wtng/human_units.hpp"
 #include "wtng/volumes.hpp"
 #include "wtng/human_units.hpp"
@@ -116,6 +117,7 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "serve") return wtng::server::serve({argv + 2, argv + argc});
 #endif
     if (argc > 1 && std::string(argv[1]) == "daily") return daily_command(argc, argv);
+    if (argc > 1 && std::string(argv[1]) == "report") return report_command(argc, argv);
     if (argc > 1 && std::string(argv[1]) == "coverage") return coverage_command(argc, argv);
     if (argc > 1 && std::string(argv[1]) == "volumes") return volumes_command();
     std::vector<std::filesystem::path> roots;
@@ -132,6 +134,7 @@ int main(int argc, char** argv) {
         else if (a == "-h" || a == "--help") {
 #ifdef _WIN32
             std::printf("usage: wtng-cli <path> [<path>...] [--top N] [--no-elevate]\n"
+                        "       wtng-cli report [--help]    what took the space lately and what could go, on one screen\n"
                         "       wtng-cli serve [--help]     answer questions over HTTP (for agents)\n"
                         "       wtng-cli daily [--help]     keep the sizes of a folder every day\n"
                         "       wtng-cli coverage <path>    how much of it the rules give to a program and a kind\n"
@@ -146,6 +149,7 @@ int main(int argc, char** argv) {
                         "fast NTFS MFT scanner. Use --no-elevate to prevent this.\n");
 #else
             std::printf("usage: wtng-cli <path> [<path>...] [--top N]\n"
+                        "       wtng-cli report [--help]    what took the space lately and what could go, on one screen\n"
                         "       wtng-cli serve [--help]     answer questions over HTTP (for agents)\n"
                         "       wtng-cli daily [--help]     keep the sizes of a folder every day\n"
                         "       wtng-cli coverage <path>    how much of it the rules give to a program and a kind\n"

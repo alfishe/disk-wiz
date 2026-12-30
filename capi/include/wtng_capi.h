@@ -36,7 +36,7 @@ typedef struct wtng_scan_result {
     char     backend[32];   /* e.g. "ntfs-mft", "generic-walk", "cache" */
 } wtng_scan_result;
 
-/* Library version string, e.g. "0.1.2". */
+/* Library version string, e.g. "0.1.3". */
 WTNG_API const char* wtng_version(void);
 
 /* Create / destroy a session. Returns NULL on allocation failure. */
@@ -259,6 +259,7 @@ WTNG_API uint32_t wtng_vm_treemap(const wtng_viewmodel* vm, uint32_t node_id, fl
  *    ≥today-30         modified within N days
  *    !cache            exclude path segment
  *    pathlen>180       path length filter
+ *    in:"Data/a dir"   all below that folder, by its path in the snapshot (wtng_vm_node_path); "" is a quote in it
  *  Multiple terms separated by whitespace.
  * ======================================================================== */
 
@@ -543,7 +544,7 @@ WTNG_API wtng_app_tag   wtng_vm_node_detect_best(const wtng_viewmodel* vm, uint3
 /* What kind of data it is: "video", "builds", "ai", … — a name that `cat:` takes in a search.
  * Static, do not free.  "" on invalid id. */
 WTNG_API const char*    wtng_vm_node_category(const wtng_viewmodel* vm, uint32_t node_id);
-/* When it appeared where it is, whatever its modification time says: seconds since the Unix
+/* When it came to this disk, whatever its modification time says: seconds since the Unix
  * epoch.  0 if the file system does not tell, or on invalid id. */
 WTNG_API int64_t        wtng_vm_node_added(const wtng_viewmodel* vm, uint32_t node_id);
 

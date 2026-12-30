@@ -3,6 +3,15 @@
 /** `C:\\x` or `\\\\server\\share`. The first characters tell, not a backslash somewhere in a name. */
 export const isWindowsPath = (path: string) => /^([A-Za-z]:($|[\\/])|\\\\)/.test(path);
 
+/** The word of a query for all that is in a folder of the snapshot, as query_in_folder() of the engine makes it. */
+export const inFolder = (enginePath: string) => `in:"${enginePath.replace(/"/g, '""')}"`;
+
+/** The folder that holds `path`, a path of the engine: a "/" is between its names on every system. */
+export function engineFolderOf(path: string): string {
+  const cut = path.lastIndexOf('/');
+  return cut < 0 ? path : path.slice(0, cut) || '/';
+}
+
 /** The folder that holds `path`, an absolute path as toAbsolutePath gives it. */
 export function folderOf(path: string): string {
   const windows = isWindowsPath(path);

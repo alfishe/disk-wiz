@@ -85,9 +85,11 @@ private slots:
     void show_progress();
     void show_trashed();               // the worker moved something to the trash, or could not
     void tree_menu(const QPoint&);
+    void map_menu(quint32 node, const QPoint& globalPos);
 
 private:
     void show_in_tree(const QByteArray& path);      // of the snapshot
+    QMenu* menu_for(wtng::NodeId);                  // what can be done with it; deleted once it is closed
     // Written by the worker, read once it has been joined. (saved_: under mu_.)
     struct Result {
         wtng::EpochPtr  epoch;

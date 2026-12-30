@@ -48,6 +48,7 @@ public:
 
 signals:
     void tileClicked(quint32 nodeId, bool isDir);
+    void menuAsked(quint32 nodeId, const QPoint& globalPos);     // for the smaller items: of the folder shown
     void rootChanged();
     void kindsChanged();
 
@@ -55,6 +56,7 @@ protected:
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseDoubleClickEvent(QMouseEvent*) override;
+    void contextMenuEvent(QContextMenuEvent*) override;     // the right button, or the menu key for the selected tile
     void resizeEvent(QResizeEvent*) override;
     void keyPressEvent(QKeyEvent*) override;     // arrows: another tile; Enter: into the folder; Backspace: out of it
     void focusInEvent(QFocusEvent*) override { update(); }

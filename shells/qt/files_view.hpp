@@ -43,6 +43,9 @@ public:
     // Searches again if the list can be seen, or else once it can. `labels` are those of the snapshot.
     void setEpoch(wtng::EpochPtr, wtng::LabelsPtr labels);
 
+    // Lists what is in this folder of the snapshot, with that file (if one is named) selected.
+    void show_folder(const QByteArray& folder, const QByteArray& file = {});
+
     QLineEdit*  query() const { return query_; }
     QTreeView*  list() const { return list_; }
     FilesModel* model() const { return model_; }
@@ -68,6 +71,7 @@ private:
     int         by_ = FilesModel::Size;
     Qt::SortOrder order_ = Qt::DescendingOrder;
     bool        stale_ = false;     // the list is of another snapshot, query or order
+    QByteArray  wanted_;            // the file to select once the list is there
     QTimer      soon_;              // while somebody types
     QLineEdit*  query_;
     QLabel*     summary_;

@@ -39,6 +39,7 @@ interface Props {
   dupTagStyle: React.CSSProperties;
   selectedNodeId?: number;
   selectedPath?: string;
+  scrollTo?: { index: number } | null;
 }
 
 const MONO: React.CSSProperties = { fontFamily: "'JetBrains Mono',monospace" };
@@ -52,9 +53,9 @@ const FileView: React.FC<Props> = ({
   presets, queryChips, searchAndText, searchCols,
   total, rowAt, onVisible, searchFoot, loading, error,
   dupSummaryShown, dupSummary, dupTagStyle,
-  selectedNodeId, selectedPath,
+  selectedNodeId, selectedPath, scrollTo,
 }) => {
-  const { ref, onScroll, indexes, bring, height } = useWindow(total, onVisible, null, HEADER_HEIGHT);
+  const { ref, onScroll, indexes, bring, height } = useWindow(total, onVisible, scrollTo, HEADER_HEIGHT);
   const { onKey, current } = useListKeys<FileRow>({
     total, rowAt, indexes, bring, height, idOf: f => f.nodeId ?? f.fullPath, selected: selectedNodeId ?? selectedPath, choose: f => f.onClick(),
   });

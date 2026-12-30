@@ -76,6 +76,8 @@ export interface CtxMenu {
   x: number;
   y: number;
   file: FileItem & { isFolder?: boolean; kidCount?: number };
+  folder?: string;         // the folder itself, or the one that the file is in: its path in the snapshot
+  fromMap?: boolean;       // so the view beside the map is another place to go to
 }
 
 export interface InsightsCtxState {
@@ -118,6 +120,7 @@ export interface AppState {
 export interface MapTile {
   key: string;
   onClick: (() => void) | null;
+  onCtx?: (e: React.MouseEvent) => void;
   label: boolean;
   name: string;
   sizeText: string;

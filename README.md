@@ -37,7 +37,8 @@ in words what the selected row is, where most of it lies and what happened to it
 
 ![Folders opened level by level, and what the selected one is](assets/folders.png)
 
-**Insights** sort the whole disk by kind of data, age, extension and size, with a treemap below.
+**Insights** sort the whole disk by kind of data, age, extension and size, with a treemap below. The
+right button on a tile leads to its place in the tree or to the list of its files.
 
 ![Insights: by category, age, extension and size](assets/insights.png)
 
@@ -112,7 +113,8 @@ notarized: allow it in System Settings > Privacy & Security > "Open Anyway", or 
 `xattr -d com.apple.quarantine wtng-cli wtng-mcp-bridge`.
 macOS closes Mail, Photos, Safari and the folders of other apps in `~/Library` to every program. Give DiskWiz (or, for
 the agent, the terminal or app that starts it) **Full Disk Access** in System Settings > Privacy & Security.
-Without it the answers are right for the rest and say what is missing.
+Without it the answers are right for the rest and say what is missing. macOS ties this access to the one build: after
+an update remove DiskWiz from that list with "−" and add it again with "+"; switching it off and on is not enough.
 
 **Windows.** Run the installer; SmartScreen shows "Windows protected your PC": More info > Run anyway. Started
 **as administrator**, DiskWiz reads the file table of NTFS directly, which is much faster and sees every folder.
@@ -126,6 +128,7 @@ it runs as root.
 
 ```
 wtng-cli <path> [--top N]     scan and print the largest items
+wtng-cli report [<path>]      what took the space in the last days and what could be deleted, on one screen (--json for programs)
 wtng-cli volumes              the drives worth a scan
 wtng-cli serve [--port N]     answer questions over HTTP and WebSocket (for agents)
 wtng-cli daily on <path>      keep the sizes of a folder or a drive every day

@@ -24,6 +24,7 @@ struct DeltaEvent {
     NodeFlags flags = NodeFlags::None;
     std::uint32_t added = 0;
     Sharing sharing{};
+    std::uint64_t number = 0;   // of the file, where the epoch has Arrivals; else 0
 };
 
 class DeltaBatchSink {

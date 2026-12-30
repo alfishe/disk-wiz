@@ -292,22 +292,40 @@ std::string switch_daily(const fs::path& root, bool on) {
 
 // ---- the run ----
 
-DailyResult keep_today(const fs::path& root, const History& history, std::int64_t now) {
-    if (!history.wants(daily_root(root), now, History::kDayApart)) return {Kept::Known, {}};
-    Session session;
-    ScanStats stats;
+ScanError scan_up_to_date(Session& session, const fs::path& root, ScanStats& stats, ScanProgress* progress) {
     ScanOptions options;
     options.track_changes = false;
+    options.progress = progress;
     options.cache_only = true;
-    std::uint32_t applied = 0;
-    ScanError error = session.scan({root}, options, stats);
-    options.cache_only = false;
-    if (error == ScanError::Ok) {
-        error = session.catch_up({root}, options, applied, &stats);
-    } else {
-        options.use_cache = false;
-        error = session.scan({root}, options, stats);
+    if (session.scan({root}, options, stats) == ScanError::Ok) {
+        options.cache_only = false;
+        std::uint32_t applied = 0;
+        return session.catch_up({root}, options, applied, &stats);
     }
+    options.cache_only = false;
+    options.use_cache = false;
+    return session.scan({root}, options, stats);
+}
+
+bool same_day(std::int64_t a, std::int64_t b) {
+    const auto local = [](std::int64_t unix_time, std::tm& out) {
+        const std::time_t t = static_cast<std::time_t>(unix_time);
+#if defined(_WIN32)
+        return ::localtime_s(&out, &t) == 0;
+#else
+        return ::localtime_r(&t, &out) != nullptr;
+#endif
+    };
+    std::tm x{}, y{};
+    return local(a, x) && local(b, y) && x.tm_year == y.tm_year && x.tm_yday == y.tm_yday;
+}
+
+DailyResult keep_today(const fs::path& root, const History& history, std::int64_t now) {
+    const auto times = history.times(daily_root(root));
+    if (std::any_of(times.begin(), times.end(), [&](std::int64_t t) { return same_day(t, now); })) return {Kept::Known, {}};
+    Session session;
+    ScanStats stats;
+    const ScanError error = scan_up_to_date(session, root, stats);
     const EpochPtr epoch = session.epoch();
     if (error != ScanError::Ok || !epoch) return {Kept::Failed, stats.error.empty() ? std::string(to_string(error)) : stats.error};
     const Kept kept = remember(history, *epoch, classify(*epoch));

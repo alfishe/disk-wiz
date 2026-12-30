@@ -125,6 +125,13 @@ void FilesView::setEpoch(wtng::EpochPtr epoch, wtng::LabelsPtr labels) {
     else if (model_->rowCount()) model_->show_files(nullptr, nullptr, {});      // nothing holds the old snapshot
 }
 
+void FilesView::show_folder(const QByteArray& folder, const QByteArray& file) {
+    wanted_ = file;
+    query_->setText(QString::fromStdString(wtng::query_in_folder(std::string_view(folder.constData(), std::size_t(folder.size())))));
+    stale_ = true;      // also if the text was there already
+    soon_.start(0);
+}
+
 void FilesView::showEvent(QShowEvent* e) {
     QWidget::showEvent(e);
     if (stale_) soon_.start(0);
@@ -138,7 +145,8 @@ void FilesView::search() {
         summary_->clear();
         return;
     }
-    const QByteArray selected = path_of(list_->currentIndex());
+    const bool asked = !wanted_.isEmpty();
+    const QByteArray selected = asked ? std::exchange(wanted_, {}) : path_of(list_->currentIndex());
     const QByteArray query = query_->text().toUtf8();
     wtng::SearchResult r = wtng::search_files(*ep_, labels_.get(), std::string_view(query.constData(), std::size_t(query.size())), kMost, *key_of(by_), order_ == Qt::AscendingOrder);
     const auto shown = r.files.size();
@@ -148,6 +156,7 @@ void FilesView::search() {
         for (int row = 0; node != wtng::kInvalidNode && row < model_->rowCount(); ++row) {
             if (model_->node(model_->index(row, 0)) != node) continue;
             list_->setCurrentIndex(model_->index(row, 0));
+            if (asked) list_->scrollTo(list_->currentIndex(), QAbstractItemView::PositionAtCenter);
             break;
         }
     }

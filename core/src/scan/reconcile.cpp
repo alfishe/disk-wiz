@@ -4,6 +4,7 @@
 #include "scan/parallel_for.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <map>
 #include <unordered_map>
 #include <unordered_set>
@@ -82,7 +83,12 @@ private:
         return s + leaf;
     }
 
-    static DeltaEvent event(DeltaAction action, std::string path, const FsEntry* e) {
+    // As the epoch has the times: a file that was only moved is not new. For every entry that goes into an event.
+    void settle(FsEntry& e) const {
+        if (e.device == device_) e.added = ep_.arrivals().settle(e.inode, e.created, e.added);
+    }
+
+    DeltaEvent event(DeltaAction action, std::string path, const FsEntry* e) const {
         DeltaEvent d;
         d.action = action;
         d.path = std::move(path);
@@ -93,6 +99,7 @@ private:
             d.added = e->added;
             d.flags = e->flags;
             d.sharing = e->sharing;
+            if (e->device == device_ && e->created != 0) d.number = e->inode;
         }
         return d;
     }
@@ -107,6 +114,7 @@ private:
         const bool unreadable = !complete && exists(dir);
         FsEntry self;
         if (unreadable != has(ep_.flags(node), NodeFlags::AccessDenied) && stat_entry(dir, self)) {
+            settle(self);
             if (unreadable) self.flags |= NodeFlags::AccessDenied;
             out_.push_back(event(DeltaAction::Modified, known, &self));
         }
@@ -115,6 +123,7 @@ private:
         for (NodeId kid : ep_.children(node)) old.emplace(ep_.name(kid), kid);
 
         for (FsEntry& e : entries) {
+            settle(e);
             const std::string path = join(known, e.name);
             if (FsEntry asked; open_.contains(path) && stat_entry(e.path, asked) && !has(asked.flags, NodeFlags::Directory)) {
                 e.logical = asked.logical;
@@ -209,6 +218,7 @@ private:
                 it = listed.try_emplace(raw(dir)).first;
                 std::vector<FsEntry> entries;
                 (void)list_dir(on_disk(ep_.path_of(dir)), entries);
+                for (FsEntry& e : entries) settle(e);
                 for (FsEntry& e : entries) it->second.emplace(e.name, std::move(e));
             }
             const auto now = it->second.find(std::string(ep_.name(node)));
@@ -235,7 +245,8 @@ private:
     void add_subtree(const fs::path& dir, const std::string& known, std::size_t event_at) {
         std::vector<FsEntry> entries;
         if (!list_dir(dir, entries) && exists(dir)) out_[event_at].flags |= NodeFlags::AccessDenied;
-        for (const FsEntry& e : entries) {
+        for (FsEntry& e : entries) {
+            settle(e);
             const std::string path = join(known, e.name);
             out_.push_back(event(DeltaAction::Added, path, &e));
             if (should_descend(e, device_) &&
@@ -321,17 +332,20 @@ std::vector<std::string> grown_files(const FileStoreEpoch& epoch, const fs::path
 
 namespace {
 
+fs::path place_of(const FileStoreEpoch& epoch, const fs::path& root, NodeId node) {
+    const std::string known = epoch.path_of(node);
+    std::string_view below = std::string_view(known).substr(std::min(known.size(), epoch.name(epoch.root()).size()));
+    while (!below.empty() && (below.front() == '/' || below.front() == '\\')) below.remove_prefix(1);
+    return below.empty() ? root : root / utf8_path(below);
+}
+
 std::vector<std::string> those_that_changed(const FileStoreEpoch& epoch, const fs::path& root, std::vector<NodeId> ask, std::stop_token cancel) {
     if (ask.empty()) return {};
-    const std::size_t top = epoch.name(epoch.root()).size();
     std::vector<std::string> changed(ask.size());
     const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
     detail::parallel_for(ask.size(), threads, [&](std::size_t i) {
         if (cancel.stop_requested()) return;
-        const std::string known = epoch.path_of(ask[i]);
-        std::string_view below = std::string_view(known).substr(std::min(known.size(), top));
-        while (!below.empty() && (below.front() == '/' || below.front() == '\\')) below.remove_prefix(1);
-        const fs::path path = root / utf8_path(below);
+        const fs::path path = place_of(epoch, root, ask[i]);
         FsEntry now;
         // One that is gone is told of by the history.
         if (stat_entry(path, now) && (now.logical != epoch.logical(ask[i]) || now.mtime_unix != epoch.mtime(ask[i]))) {
@@ -343,5 +357,26 @@ std::vector<std::string> those_that_changed(const FileStoreEpoch& epoch, const f
 }
 
 } // namespace
+
+std::vector<std::string> readable_again(const FileStoreEpoch& epoch, const fs::path& root, std::stop_token cancel) {
+    std::vector<NodeId> closed;
+    for (std::uint32_t i = 0; i < epoch.node_count(); ++i) {
+        const NodeId n{i};
+        if (epoch.is_dir(n) && has(epoch.flags(n), NodeFlags::AccessDenied)) closed.push_back(n);
+    }
+    if (closed.empty()) return {};
+    const auto first = static_cast<std::size_t>(std::max<std::int64_t>(epoch.taken(), 0)) % closed.size();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    std::vector<std::string> open(closed.size());
+    // Few threads: what refuses may do so because it is asked too much.
+    detail::parallel_for(closed.size(), std::clamp(std::thread::hardware_concurrency(), 1u, 4u), [&](std::size_t i) {
+        if (cancel.stop_requested() || std::chrono::steady_clock::now() > deadline) return;
+        const fs::path path = place_of(epoch, root, closed[(i + first) % closed.size()]);
+        std::vector<FsEntry> entries;
+        if (list_dir(path, entries)) open[i] = to_utf8(path);
+    }, 1);
+    std::erase(open, std::string{});
+    return open;
+}
 
 } // namespace wtng

@@ -3,6 +3,7 @@
 
 #include "wtng/to_trash.hpp"
 
+#include <QContextMenuEvent>
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -306,6 +307,18 @@ void TreemapWidget::mousePressEvent(QMouseEvent* e) {
 void TreemapWidget::mouseDoubleClickEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton) return;
     if (const auto* t = tileAt(e->position())) zoom_towards(t->node);
+}
+
+void TreemapWidget::contextMenuEvent(QContextMenuEvent* e) {
+    const wtng::TreemapRect* t = nullptr;
+    QPoint at = e->globalPos();
+    if (e->reason() != QContextMenuEvent::Keyboard) {
+        t = tileAt(e->pos());
+    } else if (const auto selected = selected_tile()) {
+        t = &tiles_[*selected];
+        at = mapToGlobal(place(*t).center().toPoint());
+    }
+    if (t) emit menuAsked(wtng::raw(t->node), at);
 }
 
 // One folder deeper, on the way to the tile.

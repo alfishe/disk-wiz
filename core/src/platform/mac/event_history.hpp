@@ -6,17 +6,30 @@
 #include "wtng/types.hpp"
 
 #include <CoreServices/CoreServices.h>
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
 
 namespace wtng::mac {
+
+// The volume whose changes are those of a scan of "/", and of no other root: the one with the data, as nothing changes on that of
+// the system. Everything below "/" would be told with what happens on all other disks, which a scan of "/" leaves out. While
+// builds ran on another disk that was 270 000 events instead of 14 000, and some were dropped each time: then the whole disk is
+// read anew. Its paths begin at its own root; the folders of it that are in "/" too are there under the same names.
+inline std::optional<dev_t> volume_with_the_changes(const std::filesystem::path& root) {
+    struct stat st;
+    // Before macOS 10.15 there is one volume for both. Since then "/" itself has the number of the one with the data, but nobody promised that.
+    if (root != "/" || (::stat("/System/Volumes/Data", &st) != 0 && ::stat("/", &st) != 0)) return {};
+    return st.st_dev;
+}
 
 // Where in the history the next read begins. Events do not come in the order of their ids: nearly every burst of files has some
 // that come after others with larger ids, up to 135 ms later on a busy machine. Going on after the largest id that came, nobody
@@ -73,6 +86,7 @@ struct HistoryRead {
     std::uint32_t processed = 0;
     ScanError error = ScanError::Ok;
     FSEventStreamEventId last = 0;      // the largest id of the events told
+    std::string before{};               // stands before every path
 
     // One call of the stream. True if nobody has to wait for more: the history is told, is of no use, or was cancelled.
     bool take(std::size_t count, const char* const* paths, const FSEventStreamEventFlags* flags, const FSEventStreamEventId* ids) {
@@ -99,7 +113,7 @@ struct HistoryRead {
             }
             DeltaEvent ev;
             ev.action = DeltaAction::Modified;
-            ev.path = paths[i];
+            ev.path = before + paths[i];
             sink.emit_delta(ev);
             last = std::max(last, ids[i]);
             ++processed;
