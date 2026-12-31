@@ -38,12 +38,7 @@ public:
         for (; depth + 1 < parts.size(); ++depth) {
             const fs::path next = dir / utf8_path(parts[depth]);
             const std::string next_known = join(known, parts[depth]);
-            FsEntry e;
-            const NodeId node = ep_.find_by_path(next_known);
-            if (node == kInvalidNode || !ep_.is_dir(node) || !stat_entry(next, e) ||
-                !should_descend(e, device_)) {
-                break;
-            }
+            if (!reachable(next, next_known)) break;
             dir = next;
             known = next_known;
         }
@@ -53,12 +48,8 @@ public:
         // same name (renamed into place), so everything below it has to be compared.
         if (parts.size() == depth + 1) {
             const std::string self = join(known, parts[depth]);
-            const NodeId node = ep_.find_by_path(self);
-            FsEntry e;
-            if (node != kInvalidNode && ep_.is_dir(node) &&
-                stat_entry(dir / utf8_path(parts[depth]), e) && should_descend(e, device_)) {
-                dirs_[{to_utf8(e.path), self}] = true;
-            }
+            const fs::path place = dir / utf8_path(parts[depth]);
+            if (reachable(place, self)) dirs_[{to_utf8(place), self}] = true;
         }
     }
 
@@ -69,14 +60,33 @@ public:
         open_.insert(std::move(known));
     }
 
-    std::vector<DeltaEvent> run() {
+    std::vector<DeltaEvent> run(const Told& told) {
         // std::map orders by disk path, so a parent is compared before its children.
-        for (const auto& [dir, deep] : dirs_) compare(utf8_path(dir.first), dir.second, deep);
+        const std::size_t step = std::max<std::size_t>(dirs_.size() / 200, 1);
+        std::size_t done = 0;
+        for (const auto& [dir, deep] : dirs_) {
+            if (told && done % step == 0) told(done, dirs_.size());
+            compare(utf8_path(dir.first), dir.second, deep);
+            ++done;
+        }
+        if (told && done > 0) told(done, done);
         read_partners();
         return std::move(out_);
     }
 
 private:
+    // Whether a scan goes into this directory, and the epoch has it. The disk is asked once for each: hundreds of thousands of
+    // changes lie in a few thousand folders, and asking for every folder above every change took nine tenths of a catch-up.
+    bool reachable(const fs::path& place, const std::string& known) {
+        if (const auto it = reachable_.find(known); it != reachable_.end()) return it->second;
+        const NodeId node = ep_.find_by_path(known);
+        if (node == kInvalidNode || !ep_.is_dir(node)) return false;
+        FsEntry e;
+        const bool yes = stat_entry(place, e) && should_descend(e, device_);
+        reachable_.emplace(known, yes);
+        return yes;
+    }
+
     static std::string join(const std::string& dir, const std::string& leaf) {
         std::string s = dir;
         if (!s.empty() && s.back() != '/' && s.back() != '\\') s.push_back('/');
@@ -261,6 +271,7 @@ private:
     fs::path root_;
     std::uint64_t device_ = 0;
     std::map<std::pair<std::string, std::string>, bool> dirs_;   // {disk path, epoch path} -> deep
+    std::unordered_map<std::string, bool> reachable_;            // by epoch path
     std::unordered_set<std::string> open_, compared_;
     std::unordered_set<std::string> visited_;
     std::vector<DeltaEvent> out_;
@@ -269,12 +280,13 @@ private:
 } // namespace
 
 std::vector<DeltaEvent> reconcile_paths(const FileStoreEpoch& epoch, const fs::path& root,
-                                        std::span<const std::string> changed, std::span<const std::string> open) {
+                                        std::span<const std::string> changed, std::span<const std::string> open,
+                                        const Told& told) {
     if (epoch.node_count() == 0) return {};
     Reconciler r(epoch, root);
     for (const std::string& path : open) r.add_open(utf8_path(path));
     for (const std::string& path : changed) r.add_hint(utf8_path(path));
-    return r.run();
+    return r.run(told);
 }
 
 namespace {

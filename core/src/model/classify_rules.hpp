@@ -43,6 +43,8 @@ inline constexpr AppInfo kApps[] = {
     {"qt", "Qt SDK"}, {"java", "Java"}, {"wtng", "DiskWiz"}, {"wine", "Wine"}, {"perf", "perf"},
     {"vivado", "Xilinx Vivado"}, {"quartus", "Intel Quartus"}, {"kicad", "KiCad"}, {"ida", "IDA"},
     {"cuda", "NVIDIA CUDA"}, {"systemd", "systemd"}, {"apt", "APT"}, {"snap", "Snap"},
+    // whose the files of the kind System are that no program claims; no rule names it
+    {"os", "Operating system"},
 };
 inline constexpr std::size_t kAppCount = sizeof(kApps) / sizeof(kApps[0]);
 
@@ -304,7 +306,7 @@ inline constexpr const char* kNobody[] = {
     "common files", "crashdumps", "crashreporter", "diagnosticreports", "installshield installation information", "logs", "package cache",
     "packages", "programs", "temp", "uninstall information", "virtualstore", "windowsapps", "modifiablewindowsapps", "applications",
     "application data", "history", "temporary internet files", "fontconfig", "fonts", "icons", "mime", "thumbnails", "desktop", "start menu",
-    "bin", "lib", "share", "etc", "data", "config", "local", "cache", "state",
+    "bin", "lib", "share", "etc", "data", "config", "local", "cache", "state", "os",
 };
 
 // Names separated by blanks: extensions, or whole names if `whole_name`.

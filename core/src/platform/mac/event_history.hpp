@@ -79,6 +79,25 @@ struct HistoryPlace {
     }
 };
 
+// How many events there will be, if `seen` of them came up to the id `last` of the history from `from` to `upto`. Ids are given out
+// on all disks together, so this is an estimate.
+inline std::uint64_t events_in_all(std::uint64_t seen, std::uint64_t from, std::uint64_t last, std::uint64_t upto) {
+    if (last <= from || upto <= last) return seen;
+    return static_cast<std::uint64_t>(static_cast<double>(seen) * static_cast<double>(upto - from) / static_cast<double>(last - from));
+}
+
+// To two digits, so that an estimate does not look like a count.
+inline std::uint64_t round_number(std::uint64_t n) {
+    std::uint64_t unit = 1;
+    while (n / unit >= 100) unit *= 10;
+    return (n + unit / 2) / unit * unit;
+}
+
+// What was counted in a history from `from` to `upto`: all of it, or a part that came up to `last`.
+inline std::uint64_t counted_or_estimated(bool all, std::uint64_t counted, std::uint64_t from, std::uint64_t last, std::uint64_t upto) {
+    return all ? counted : round_number(events_in_all(counted, from, last, upto));
+}
+
 struct HistoryRead {
     DeltaBatchSink& sink;
     const ScanOptions& opts;
@@ -87,6 +106,7 @@ struct HistoryRead {
     ScanError error = ScanError::Ok;
     FSEventStreamEventId last = 0;      // the largest id of the events told
     std::string before{};               // stands before every path
+    std::uint64_t from = 0, upto = 0;   // the ids between which the history is read, to tell how far it is
 
     // One call of the stream. True if nobody has to wait for more: the history is told, is of no use, or was cancelled.
     bool take(std::size_t count, const char* const* paths, const FSEventStreamEventFlags* flags, const FSEventStreamEventId* ids) {
@@ -118,8 +138,8 @@ struct HistoryRead {
             last = std::max(last, ids[i]);
             ++processed;
             if (opts.progress_cb && (processed == 1 || processed % 100 == 0)) {
-                const std::string msg = "Catching up: " + std::to_string(processed) + " changes...";
-                opts.progress_cb(processed, 0, msg.c_str());
+                const auto total = std::min<std::uint64_t>(events_in_all(processed, from, last, upto), UINT32_MAX);
+                opts.progress_cb(processed, static_cast<std::uint32_t>(total), kReadingHistory);
             }
         }
         return done;

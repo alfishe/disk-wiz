@@ -370,6 +370,7 @@ struct FSEventContextData {
     const ScanTarget* target;
     uint64_t told;      // these were told by the last read
     std::string before; // stands before every path
+    uint64_t last = 0;  // the largest id that came
 };
 
 static void fsevents_callback(ConstFSEventStreamRef streamRef,
@@ -386,6 +387,7 @@ static void fsevents_callback(ConstFSEventStreamRef streamRef,
             dispatch_semaphore_signal(ctx->sema);
             return;
         }
+        if (!is_history_done) ctx->last = std::max<uint64_t>(ctx->last, eventIds[i]);
         if (!is_history_done && eventIds[i] <= ctx->told) continue;
         if ((eventFlags[i] & kFSEventStreamEventFlagItemCreated) ||
             (eventFlags[i] & kFSEventStreamEventFlagItemRemoved) ||
@@ -461,9 +463,8 @@ public:
         end_stream(stream, queue);
         dispatch_release(ctx_data.sema);
 
-        // A timeout is not an error: the changes counted so far already mean "a lot".
-        (void)wait_res;
-        out_est.events = ctx_data.changed_files;
+        // A timeout is not an error: from the part that was read follows about how many there are.
+        out_est.events = mac::counted_or_estimated(wait_res == 0, ctx_data.changed_files, since->from, ctx_data.last, ::FSEventsGetCurrentEventId());
         out_est.estimated_bytes_changed = 0; // Requires stat to estimate correctly
 
         return ScanError::Ok;
@@ -497,6 +498,8 @@ public:
         if (!since) return ScanError::NoCache;
 
         FSEventScanContext ctx_data{dispatch_semaphore_create(0), {sink, opts, cancel}};
+        ctx_data.read.from = since->from;
+        ctx_data.read.upto = ::FSEventsGetCurrentEventId();
         const FSEventStreamRef stream = open_history(target.roots[0], &fsevents_scan_callback, &ctx_data, since->from, ctx_data.read.before);
 
         if (!stream) {

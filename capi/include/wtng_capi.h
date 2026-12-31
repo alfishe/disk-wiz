@@ -36,7 +36,7 @@ typedef struct wtng_scan_result {
     char     backend[32];   /* e.g. "ntfs-mft", "generic-walk", "cache" */
 } wtng_scan_result;
 
-/* Library version string, e.g. "0.1.3". */
+/* Library version string, e.g. "0.1.4". */
 WTNG_API const char* wtng_version(void);
 
 /* Create / destroy a session. Returns NULL on allocation failure. */

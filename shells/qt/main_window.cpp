@@ -409,7 +409,7 @@ void MainWindow::scan_now(const std::filesystem::path& path, Read how, bool offe
     since_.clear();
     pending_ = path;
     stop_ = {};
-    changes_ = 0;
+    step_ = {};
     progress_.restart();
     bytes_used_ = 0;
     items_before_ = session_epoch_ && path == current_ ? session_epoch_->node_count() : 0;
@@ -422,7 +422,12 @@ void MainWindow::scan_now(const std::filesystem::path& path, Read how, bool offe
         try {
             wtng::ScanOptions options;
             options.cancel = cancel;
-            options.progress_cb = [this](std::uint32_t current, std::uint32_t, const char*) { changes_ = current; };
+            options.progress_cb = [this](std::uint32_t done, std::uint32_t total, const char* name) {
+                std::lock_guard<std::mutex> lock(mu_);
+                if (step_.name != name) step_ = {name, 0, 0, elapsed_.elapsed()};
+                step_.done = done;
+                step_.total = total;
+            };
             options.progress = &progress_;
             if (const auto space = wtng::disk_space(path); space && space->whole && space->total > space->free) bytes_used_ = space->total - space->free;
             wtng::ScanStats saved;
@@ -534,7 +539,14 @@ void MainWindow::show_trashed() {
 }
 
 void MainWindow::show_progress() {
-    panel_->show_state({scanning_, since_, elapsed_.elapsed(), changes_, items_before_, bytes_used_}, progress_);
+    Step step;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        step = step_;
+    }
+    const qint64 now = elapsed_.elapsed();
+    panel_->show_state({scanning_, since_, now, step.done, items_before_, bytes_used_, QString::fromStdString(step.name),
+                        step.done, step.total, now - step.began}, progress_);
     if (!panel_->isHidden()) return;
     show_page();
     if (!panel_->isHidden()) statusBar()->clearMessage();     // the panel says it better

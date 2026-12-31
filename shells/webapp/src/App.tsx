@@ -23,6 +23,7 @@ import { insightSearch } from './insights';
 import { engineFolderOf, folderOf, inFolder, toAbsolutePath, getAgeGroupRank, getSizeBucketRank } from './paths';
 import { listen } from '@tauri-apps/api/event';
 
+import { CatchUpProgress, type Progress } from './components/CatchUpProgress';
 import TitleBar from './components/TitleBar';
 import Rail from './components/Rail';
 import TopBar from './components/TopBar';
@@ -138,7 +139,7 @@ export default function App() {
   const [scanningPath, setScanningPath] = useState<string | null>(null);
   const [scanError, setScanError] = useState<{ path: string; text: string } | null>(null);
   const [scanElapsed, setScanElapsed] = useState(0);
-  const [scanProgress, setScanProgress] = useState<{ current: number, total: number, message: string } | null>(null);
+  const [scanProgress, setScanProgress] = useState<Progress | null>(null);
   const [fdaDialogOpen, setFdaDialogOpen] = useState(false);
   const [fdaPendingScan, setFdaPendingScan] = useState<(() => void) | null>(null);
   const [cacheDelta, setCacheDelta] = useState<{ events: number, bytes_changed: number } | null>(null);
@@ -695,7 +696,8 @@ Added: ${dateText(n.added_unix)}${n.is_dir ? '' : `\nCategory: ${CAT_LABEL[cat]}
   useEffect(() => {
     // The window may be gone before the listener is there.
     const listener = listen<{ volume: string, current: number, total: number, message: string }>('scan-progress', (event) => {
-      if (event.payload.volume === volPathRef.current) setScanProgress(event.payload);
+      const { volume, ...told } = event.payload, now = performance.now();
+      if (volume === volPathRef.current) setScanProgress(was => ({ ...told, since: was?.message === told.message ? was.since : now }));
     });
     listener.catch(e => console.error('No progress of scans will be shown:', e));
     return () => { listener.then(stop => stop(), () => {}); };
@@ -837,14 +839,19 @@ Added: ${dateText(n.added_unix)}${n.is_dir ? '' : `\nCategory: ${CAT_LABEL[cat]}
   useEffect(() => {
     if (USE_MOCK || S.scanning || S.catchingUp) return;
     const vol = volumes[S.volIdx];
-    if (!vol || vol.scanBackend !== 'cache') return;
+    // After a scan as well as for a saved one; 'caught-up' has no change history to ask.
+    if (!vol?.scanBackend || vol.scanBackend === 'caught-up') return;
 
+    const saved = vol.scanBackend === 'cache';
     const scanPath = vol.root.path;
+    let over = false;       // an answer may come after another volume was chosen or a scan began
     const timer = setInterval(async () => {
       try {
         const delta: any = await invoke('estimate_cache_delta', { path: scanPath });
-        if (delta) {
-          if (!delta.ok) {
+        if (delta && !over) {
+          if (!delta.ok && !saved) {
+            clearInterval(timer);       // no history here: what was just read is current as far as anybody knows
+          } else if (!delta.ok) {
             // Checkpoint missing or FSEvents history expired
             setCacheDelta(prev => prev?.events !== -1 ? { events: -1, bytes_changed: 0 } : prev);
           } else if (delta.events > 0) {
@@ -855,8 +862,8 @@ Added: ${dateText(n.added_unix)}${n.is_dir ? '' : `\nCategory: ${CAT_LABEL[cat]}
         // silently ignore background poll errors
       }
     }, 5000);
-    
-    return () => clearInterval(timer);
+
+    return () => { over = true; clearInterval(timer); };
   }, [S.volIdx, volumes, S.scanning, S.catchingUp]);
 
   // ── Load volumes from provider (mock or real IPC) ───────────────────────────
@@ -1734,6 +1741,7 @@ Modified: ${modifiedText}`,
               borderRadius: 8,
               display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0
             }}>
+              {S.catchingUp ? <CatchUpProgress progress={scanProgress} /> : <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
@@ -1749,9 +1757,9 @@ Modified: ${modifiedText}`,
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button 
-                  disabled={S.catchingUp}
                   onClick={async () => {
                     if (S.catchingUp || S.scanning) return;
+                    setScanProgress(null);
                     st({ catchingUp: true, revealFrac: 0 });
                     try {
                       const scanPath = vol ? vol.root.path : "/";
@@ -1769,11 +1777,12 @@ Modified: ${modifiedText}`,
                       st({ catchingUp: false });
                     }
                   }}
-                    style={{ border: 'none', outline: 'none', fontSize: 12, fontWeight: 600, color: S.appearance === 'dark' ? '#111' : '#fff', background: S.catchingUp ? 'var(--track)' : 'var(--warn)', padding: '5px 14px', borderRadius: 6, cursor: S.catchingUp ? 'default' : 'pointer', opacity: S.catchingUp ? 0.7 : 1 }}
+                    style={{ border: 'none', outline: 'none', fontSize: 12, fontWeight: 600, color: S.appearance === 'dark' ? '#111' : '#fff', background: 'var(--warn)', padding: '5px 14px', borderRadius: 6, cursor: 'pointer' }}
                   >
-                    {S.catchingUp ? (scanProgress?.message || "Updating...") : "Catch Up"}
+                    Catch Up
                   </button>
               </div>
+              </>}
             </div>
           )}
 

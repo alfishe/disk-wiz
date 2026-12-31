@@ -261,7 +261,9 @@ private:
             std::transform(label.begin(), label.end(), label.begin(), [](char c) { return c == ' ' ? '-' : ascii_lower(c); });
             ids_.emplace(label, static_cast<AppId>(i));
         }
-        for (std::size_t i = 1; i < rules::kAppCount; ++i) ids_[rules::kApps[i].id] = static_cast<AppId>(i);
+        for (std::size_t i = 1; i < rules::kAppCount; ++i) {
+            if (static_cast<AppId>(i) != rules::app("os")) ids_[rules::kApps[i].id] = static_cast<AppId>(i);     // a folder "os" is anybody's
+        }
         for (const rules::AlsoNamed& also : rules::kAlsoNamed) {
             std::string& id = texts_.emplace_back(also.name);
             std::replace(id.begin(), id.end(), ' ', '-');
@@ -275,6 +277,15 @@ private:
     std::array<AppInfo, kMost> all_{};
     std::atomic<std::size_t> count_ = 0;
 };
+
+constexpr AppId kSystem = rules::app("os");
+
+// The label as it is told: what is of the system and of no program has an owner too. Not passed on to what is below, where a
+// program is named by its folder only as long as nobody is known (/var/lib/postgresql).
+Label owned(Label l) noexcept {
+    if (l.category == Category::System && l.app == AppId::None) l.app = kSystem;
+    return l;
+}
 
 // What a directory passes on to what is in it.
 struct Scope {
@@ -300,16 +311,18 @@ Scope enter(const Scope& above, const DirRule* rule, std::size_t depth, std::str
     return s;
 }
 
+// `dir` as it is told, or as it is passed on.
 Label file_label(const Label& dir, std::string_view name, std::uint64_t size, bool may_run) {
     Label l = dir;
     l.flags &= Label::kFromDirectory;
-    if (dir.has(Label::kWhole)) return l;
+    if (dir.has(Label::kWhole)) return owned(l);
     const FileRule* rule = Tables::get().file(name, size, may_run);
-    if (!rule || (dir.has(Label::kFromDirectory) && !rule->strong) || rule->category == dir.category) return l;
+    if (!rule || (dir.has(Label::kFromDirectory) && !rule->strong) || rule->category == dir.category) return owned(l);
+    if (l.app == kSystem) l.app = AppId::None;       // a model in a folder of the system need not be the system's
     l.category = rule->category;
     if (rule->app != AppId::None) l.app = rule->app;
     l.flags = 0;
-    return l;
+    return owned(l);
 }
 
 // What is above the scanned root counts too.
@@ -400,7 +413,7 @@ Labels classify(const FileStoreEpoch& ep) {
     while (!stack.empty()) {
         const Frame f = stack.back();
         stack.pop_back();
-        labels[raw(f.dir)] = f.scope.label;
+        labels[raw(f.dir)] = owned(f.scope.label);
         dirs.push_back(f.dir);
         if (f.dir != ep.root()) {
             path.resize(f.depth);
@@ -434,7 +447,7 @@ Labels classify(const FileStoreEpoch& ep) {
 }
 
 Label classify(const FileStoreEpoch& ep, NodeId node) {
-    if (ep.is_dir(node) || node == ep.root()) return trace(ep, node).scope.label;
+    if (ep.is_dir(node) || node == ep.root()) return owned(trace(ep, node).scope.label);
     return file_label(trace(ep, ep.parent(node)).scope.label, ep.name(node), ep.logical(node), has(ep.flags(node), NodeFlags::Executable));
 }
 
@@ -455,7 +468,7 @@ Labels classify_children(const FileStoreEpoch& ep, NodeId dir) {
         }
         path.push_back(name);
         const DirRule* rule = scope.label.has(Label::kWhole) ? nullptr : Tables::get().match(path, scope.start, ep, kid, dir);
-        labels.push_back(enter(scope, rule, path.size(), name).label);
+        labels.push_back(owned(enter(scope, rule, path.size(), name).label));
         path.pop_back();
     }
     return labels;

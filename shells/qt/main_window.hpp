@@ -119,7 +119,12 @@ private:
     std::mutex      mu_;
     Result          saved_;
     std::stop_source stop_;
-    std::atomic<quint32> changes_{0};  // found by a catch-up
+    struct Step {
+        std::string name;
+        quint32 done = 0, total = 0;
+        qint64  began = 0;              // by elapsed_
+    };
+    Step step_;                         // of a catch-up; guarded by mu_
     wtng::ScanProgress progress_;
     std::atomic<quint64> bytes_used_{0};
     quint64         items_before_ = 0;

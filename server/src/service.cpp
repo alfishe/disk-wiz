@@ -610,7 +610,7 @@ struct Service::Impl {
         opts.cancel = job.stop.get_token();
         auto last_event = Clock::now();   // progress_cb is called under the builder's lock
         opts.progress_cb = [&](std::uint32_t current, std::uint32_t, const char*) {
-            job.progress = current;
+            if (current > job.progress) job.progress = current;     // each step of a refresh counts from the beginning
             if (on_event && Clock::now() - last_event > std::chrono::milliseconds(250)) {
                 last_event = Clock::now();
                 notify("progress", job);

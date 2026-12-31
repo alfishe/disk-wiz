@@ -36,6 +36,13 @@ public:
     virtual void reached(const std::string& checkpoint) { (void)checkpoint; }
 };
 
+// What a catch-up tells that it is doing.
+inline constexpr const char* kReadingHistory = "Step 1 of 4: reading what changed";
+inline constexpr const char* kCheckingOpenFiles = "Step 2 of 4: checking files in use";
+inline constexpr const char* kComparingFolders = "Step 3 of 4: comparing changed folders";
+inline constexpr const char* kSavingCatchUp = "Step 4 of 4: saving the result";
+inline constexpr const char* kReadingAgain = "No complete history of changes: reading everything again";
+
 struct DeltaEstimate {
     std::uint64_t events = 0;
     std::uint64_t estimated_bytes_changed = 0;

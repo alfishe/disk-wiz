@@ -313,9 +313,14 @@ ScanError Session::catch_up(const std::vector<std::filesystem::path>& roots,
     delta_opts.checkpoint = base->checkpoint_id();
     VectorDeltaSink sink;
     sink.checkpoint = scanner->get_current_checkpoint(target);
+    const auto step = [&](std::size_t done, std::size_t total, const char* what) {
+        if (opts.progress_cb) opts.progress_cb(static_cast<std::uint32_t>(done), static_cast<std::uint32_t>(total), what);
+    };
+    step(0, 0, kReadingHistory);
     const ScanError err = scanner->scan_delta(target, delta_opts, sink, opts.cancel);
 
     if (err == ScanError::Ok) {
+        step(0, 0, kCheckingOpenFiles);
         const auto grown = grown_files(*base, root, files_being_written(root, opts.cancel), opts.cancel);
         if (opts.cancel.stop_requested()) return ScanError::Cancelled;
         sink.paths.insert(sink.paths.end(), grown.begin(), grown.end());
@@ -323,7 +328,10 @@ ScanError Session::catch_up(const std::vector<std::filesystem::path>& roots,
         if (opts.cancel.stop_requested()) return ScanError::Cancelled;
         sink.paths.insert(sink.paths.end(), opened.begin(), opened.end());
         if (!sink.paths.empty()) {
-            const auto deltas = reconcile_paths(*base, root, sink.paths, grown);
+            step(0, 0, kComparingFolders);
+            const auto deltas = reconcile_paths(*base, root, sink.paths, grown,
+                                                [&](std::size_t done, std::size_t total) { step(done, total, kComparingFolders); });
+            step(0, 0, kSavingCatchUp);
             applied_events = static_cast<uint32_t>(impl_->patch(base, root, deltas, sink.checkpoint));
         }
         return ScanError::Ok;
@@ -331,7 +339,14 @@ ScanError Session::catch_up(const std::vector<std::filesystem::path>& roots,
     if (err != ScanError::NoCache && err != ScanError::Unsupported) return err;
 
     // No usable change history on this platform or volume: rescan and report the difference.
-    FullScan r = full_scan(target, opts, impl_->next_generation());
+    // About as much as there was before.
+    ScanOptions again = opts;
+    if (opts.progress_cb) {
+        again.progress_cb = [&step, before = base->node_count()](std::uint32_t done, std::uint32_t, const char*) {
+            step(done, std::max<std::size_t>(done, before), kReadingAgain);
+        };
+    }
+    FullScan r = full_scan(target, again, impl_->next_generation());
     if (r.error != ScanError::Ok) return r.error;
     if (rescan) *rescan = r.stats;
     applied_events = static_cast<uint32_t>(count_differences(*base, *r.epoch));

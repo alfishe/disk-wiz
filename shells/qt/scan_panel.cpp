@@ -6,6 +6,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 
 ScanPanel::ScanPanel(QWidget* parent) : QWidget(parent), box_(new QWidget), around_(new QVBoxLayout(this)),
     title_(new QLabel), details_(new QLabel), bar_(new QProgressBar), stop_(new QPushButton("Stop")) {
@@ -49,11 +50,24 @@ double ScanPanel::share(const State& s, quint64 items, quint64 bytes) {
     return part > 1 ? -1 : part;        // more than there was: how much is left is not known any more
 }
 
+double ScanPanel::seconds_left(qint64 ms, quint64 done, quint64 total) {
+    if (ms < 1000 || done >= total || double(done) < double(total) * 0.05) return -1;
+    return double(ms) / 1000 * double(total - done) / double(done);
+}
+
+namespace {
+QString duration(qint64 seconds) {
+    return seconds < 60 ? QString("%1 s").arg(seconds) : QString("%1 min %2 s").arg(seconds / 60).arg(seconds % 60);
+}
+} // namespace
+
 void ScanPanel::show_state(const State& s, const wtng::ScanProgress& p) {
     const quint64 files = p.files, dirs = p.dirs, bytes = p.bytes, items = files + dirs;
     const bool read = p.read;
-    const double part = read ? -1 : share(s, items, bytes);
+    const bool step = !read && items == 0 && !s.step.isEmpty(), counted = step && s.total > 0;
+    const double part = read ? -1 : counted ? std::min(double(s.done) / double(s.total), 1.0) : share(s, items, bytes);
     title_->setText(read                        ? QString("Putting the result together") + QChar(0x2026)
+                    : step                      ? s.step
                     : items == 0 && !s.since.isEmpty() ? QString("Looking for what changed in %1 since %2").arg(s.what, s.since)
                                                 : QString("Scanning %1").arg(s.what));
     if (part < 0) {
@@ -66,8 +80,11 @@ void ScanPanel::show_state(const State& s, const wtng::ScanProgress& p) {
     const QLocale here;
     if (part >= 0) parts << QString("about %1%").arg(int(part * 100));
     if (items) parts << here.toString(qulonglong(files)) + " files" << here.toString(qulonglong(dirs)) + " folders" << human_bytes(bytes);
+    else if (counted) parts << QString("%1 of about %2").arg(here.toString(qulonglong(s.done)), here.toString(qulonglong(s.total)));
     else if (s.changes) parts << here.toString(qulonglong(s.changes)) + " changes";
-    const qint64 seconds = s.ms / 1000;
-    parts << (seconds < 60 ? QString("%1 s").arg(seconds) : QString("%1 min %2 s").arg(seconds / 60).arg(seconds % 60));
+    if (const double left = counted ? seconds_left(s.step_ms, s.done, s.total) : -1; left >= 0) {
+        parts << QString("about %1 left in this step").arg(duration(qint64(std::ceil(left))));
+    }
+    parts << duration(s.ms / 1000);
     details_->setText(parts.join(QString::fromUtf8(" \u00b7 ")));
 }

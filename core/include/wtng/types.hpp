@@ -128,6 +128,8 @@ struct ScanOptions {
     bool track_changes = true;
     std::string checkpoint = "";       // Base checkpoint ID for delta scanning
     std::string previous_checkpoint = "";
+    // `msg` names what is being done, `current` counts within it and begins anew with the next step. `total` is 0 where nobody
+    // knows it, and may be an estimate that changes.
     std::function<void(uint32_t current, uint32_t total, const char* msg)> progress_cb = nullptr;
     ScanProgress* progress = nullptr;  // outlives the scan
     std::stop_token cancel;            // ends a scan or catch-up early with Cancelled

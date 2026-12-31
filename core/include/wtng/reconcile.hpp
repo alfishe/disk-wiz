@@ -3,7 +3,9 @@
 
 #include "wtng/file_store.hpp"
 
+#include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -11,16 +13,20 @@
 
 namespace wtng {
 
+// How far something is: so many of so many are done.
+using Told = std::function<void(std::size_t done, std::size_t total)>;
+
 // `root` is the canonical directory the epoch was scanned from. Every changed path is only a
 // hint: the parent directory of each is listed again and compared with the epoch, so
 // renames, case-only renames, type changes and coalesced events need no special handling.
 // Paths outside `root` are ignored. Events are ordered parents first.
 // `open`: files that a program holds open. Each is asked for its size, as the listing of a directory on Windows has the one
-// from when the file was closed last.
+// from when the file was closed last. `told` hears of the folders compared, about 200 times.
 std::vector<DeltaEvent> reconcile_paths(const FileStoreEpoch& epoch,
                                         const std::filesystem::path& root,
                                         std::span<const std::string> changed,
-                                        std::span<const std::string> open = {});
+                                        std::span<const std::string> open = {},
+                                        const Told& told = {});
 
 // Files that a program holds open and goes on writing: a log, a download, the disk of a virtual machine. FSEvents and the USN
 // journal tell of them when they are closed, which may be never. Asks each file of the epoch that may be one of these (written
