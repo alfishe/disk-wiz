@@ -7,14 +7,17 @@
 #include "wtng/about.hpp"
 #include "wtng/daily.hpp"
 #include "wtng/classify.hpp"
+#include "wtng/closed.hpp"
 #include "wtng/disk_space.hpp"
 #include "wtng/volumes.hpp"
 #include "wtng/fs_entry.hpp"
 #include "wtng/history.hpp"
+#include "wtng/query.hpp"
 #include "wtng/recent.hpp"
 #include "wtng/session.hpp"
 #include "wtng/spent.hpp"
 #include "wtng/state_dir.hpp"
+#include "wtng/to_trash.hpp"
 #include "wtng/viewmodel.hpp"
 
 #include <nlohmann/json.hpp>
@@ -931,6 +934,30 @@ char* wtng_vm_about(const wtng_viewmodel* vm, const char* history_dir_utf8, uint
             w.close(']');
         }
         w.close('}');
+        return w.take();
+    } catch (...) {}
+    return nullptr;
+}
+
+char* wtng_vm_closed(const wtng_viewmodel* vm, uint32_t max_folders) {
+    if (!vm) return nullptr;
+    try {
+        const wtng::FileStoreEpoch& ep = as_vm(vm)->epoch();
+        const std::vector<wtng::NodeId> closed = wtng::unreadable_folders(ep);
+        const std::vector<wtng::WhyClosed> reasons = wtng::reasons_now(ep, closed);
+        Writer w;
+        w.open('{').put("count", std::uint64_t{closed.size()}).key("reasons").open('[');
+        for (std::size_t i = 0; i < wtng::kWhyClosedCount; ++i) {
+            const auto why = static_cast<wtng::WhyClosed>(i);
+            const auto count = static_cast<std::uint64_t>(std::count(reasons.begin(), reasons.end(), why));
+            if (count) w.open('{').put("id", wtng::id_of(why)).put("count", count).put("text", wtng::in_words(why, true)).close('}');
+        }
+        w.close(']').key("folders").open('[');
+        for (std::size_t i = 0; i < std::min<std::size_t>(reasons.size(), max_folders); ++i) {
+            w.open('{').put("node", raw(closed[i])).put("path", std::string_view(wtng::to_utf8(wtng::place_on_disk(ep, closed[i]))));
+            w.put("reason", wtng::id_of(reasons[i])).close('}');
+        }
+        w.close(']').close('}');
         return w.take();
     } catch (...) {}
     return nullptr;

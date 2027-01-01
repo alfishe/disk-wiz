@@ -159,6 +159,14 @@ export interface InsightPanel {
   rows: InsightRow[];
 }
 
+/** The folders that the scan could not list; `folders` are not all of them if there are many. */
+export interface Closed {
+  count: number;
+  snapshot: number;
+  reasons: { id: string; count: number; text: string }[];
+  folders: { node: number; path: string; reason: string }[];
+}
+
 // ─── Tree sorting ─────────────────────────────────────────────────────────────
 
 /** WTNG_SORT_* of the engine (capi/include/wtng_capi.h). */

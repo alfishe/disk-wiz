@@ -259,6 +259,7 @@ extern "C" {
     pub fn wtng_vm_spent_since(vm: *const wtng_viewmodel, history_dir: *const c_char, query: *const SpentQuery) -> *mut c_char;
     pub fn wtng_vm_about(vm: *const wtng_viewmodel, history_dir: *const c_char, node_id: u32, query: *const SpentQuery) -> *mut c_char;
     pub fn wtng_vm_trash(vm: *const wtng_viewmodel) -> *mut c_char;
+    pub fn wtng_vm_closed(vm: *const wtng_viewmodel, max_folders: u32) -> *mut c_char;
     pub fn wtng_vm_space(vm: *const wtng_viewmodel) -> *mut c_char;
     pub fn wtng_disk_size(path_utf8: *const c_char, total: *mut u64, free_bytes: *mut u64, available: *mut u64) -> i32;
     pub fn wtng_volumes() -> *mut c_char;

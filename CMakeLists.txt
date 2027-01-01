@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(diskwiz LANGUAGES CXX C VERSION 0.1.4)
+project(diskwiz LANGUAGES CXX C VERSION 0.1.5)
 
 # ---------------------------------------------------------------------------------------
 # DiskWiz — cross-platform disk space analyzer.

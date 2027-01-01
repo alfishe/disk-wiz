@@ -5,7 +5,9 @@
 #include "wtng/history.hpp"
 #include "origin.hpp"
 #include "volumes.hpp"
+#include "what_opens.hpp"
 #include "wtng/classify.hpp"
+#include "wtng/closed.hpp"
 #include "wtng/coverage.hpp"
 #include "wtng/disk_space.hpp"
 #include "wtng/fs_entry.hpp"
@@ -18,6 +20,7 @@
 #include "wtng/viewmodel.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -306,36 +309,20 @@ struct View {
         const fs::directory_iterator it(utf8_path(path), ec);
         return ec;
     }
-    // Whether macOS guards the directory from this program: it says "not permitted" for a folder that no program
-    // without Full Disk Access may list, and "permission denied" for one that belongs to somebody else.
-    static bool guarded([[maybe_unused]] const std::string& path) {
-#if defined(__APPLE__)
-        return refusal(path) == std::errc::operation_not_permitted;
-#else
-        return false;
-#endif
-    }
-    // What opens such a directory. In the note of every answer, so that nobody has to ask a second time.
-    static std::string full_disk_access(bool one) {
-        return std::string("macOS guards ") + (one ? "it" : "such folders") + ": give the program that started the server Full Disk Access "
-               "(System Settings, Privacy & Security), start it again and scan again.";
-    }
-
     void note_unreadable(NodeId top, json& notes) const {
         const auto closed = unreadable_below(top);
         if (closed.empty()) return;
         std::string text = std::to_string(closed.size()) + (closed.size() == 1 ? " directory" : " directories") +
                            " below this path could not be read, so what is in there is not counted: ";
         constexpr std::size_t kNamed = 3;
-        bool by_macos = false;
+        std::vector<WhyClosed> reasons;
         for (std::size_t i = 0; i < std::min(closed.size(), kNamed); ++i) {
             const std::string path = path_of(closed[i]);
             text += (i ? ", " : "") + path;
-            by_macos = by_macos || guarded(path);
+            reasons.push_back(why_closed(refusal(path)));
         }
-        const bool one = closed.size() == 1;
         notes.push_back(text + (closed.size() > kNamed ? ", and " + std::to_string(closed.size() - kNamed) + " more that getUnreadable lists" : "") +
-                        ". " + (by_macos ? full_disk_access(one) : std::string("A server with more rights can read ") + (one ? "it." : "them.")));
+                        ". " + what_opens(reasons, closed.size() == 1));
     }
 
     json item(NodeId n) const {
@@ -575,7 +562,10 @@ struct Service::Impl {
         if (!history || !view) return;
         const std::string root = to_utf8(view->root);
         try {
-            if (history->wants(root, view->taken)) history->save(make_point(*view->epoch, *view->labels(), root, view->taken, view->backend));
+            if (!history->wants(root, view->taken)) return;
+            HistoryPoint point = make_point(*view->epoch, *view->labels(), root, view->taken, view->backend);
+            point.closed = closed_folders(*view->epoch);
+            history->save(point);
         } catch (const std::exception&) {
             // Out of memory, for example. The next scan tries again.
         }
@@ -1301,31 +1291,23 @@ struct Service::Impl {
         const std::vector<NodeId> closed = view->unreadable_below(node);
         const auto limit = args.at("limit").get<std::size_t>();
         json list = json::array();
-        bool guarded = false, open_now = false;
+        std::array<std::size_t, kWhyClosedCount> counts{};
         for (std::size_t i = 0; i < std::min(closed.size(), limit); ++i) {
             const std::string path = view->path_of(closed[i]);
-            json j = {{"path", path}};
             const std::error_code ec = View::refusal(path);
-            if (!ec) {
-                j["reason"] = "readable now";
-                open_now = true;
-            } else {
-                j["reason"] = ec.message();
-                guarded = guarded || ec == std::errc::operation_not_permitted;
-            }
-            list.push_back(std::move(j));
+            const WhyClosed why = why_closed(ec);
+            ++counts[static_cast<std::size_t>(why)];
+            list.push_back({{"path", path}, {"why", id_of(why)}, {"reason", ec ? ec.message() : "readable now"}});
         }
         json notes = json::array();
         if (!closed.empty()) notes.push_back("What is in these directories is in no sum of any answer: the disk may hold more than the answers add up to.");
-        if (open_now) notes.push_back("Some can be read now: POST /api/v1/scans with the path counts what is in them.");
-#if defined(__APPLE__)
-        if (guarded) {
+        const auto some = [&](WhyClosed why) { return counts[static_cast<std::size_t>(why)] > 0; };
+        if (some(WhyClosed::Passed)) notes.push_back("Some can be read now: POST /api/v1/scans with the path counts what is in them.");
+        if (some(WhyClosed::Guarded)) {
             notes.push_back("macOS guards these folders: the server has the rights of the program that started it. Give that program Full Disk Access "
                             "(System Settings, Privacy & Security), start it again and scan again.");
         }
-#else
-        (void)guarded;
-#endif
+        if (some(WhyClosed::Sealed)) notes.push_back("Those with why \"sealed\" macOS opens to no program, also not to one with Full Disk Access.");
         return {{"path", view->path_of(node)}, {"count", closed.size()}, {"directories", std::move(list)},
                 {"other", closed.size() - std::min(closed.size(), limit)}, {"notes", std::move(notes)}, {"snapshot", view->describe()}};
     }
@@ -1395,8 +1377,9 @@ struct Service::Impl {
                             "that grows, or that a program reserved. What is not used is given back later.");
         }
         if (a.unreadable) {
-            notes.push_back(std::string("It could not be read: what is in it is not counted.") +
-                            (View::guarded(view->path_of(node)) ? " " + View::full_disk_access(true) : ""));
+            const WhyClosed why = why_closed(View::refusal(view->path_of(node)));
+            const bool told = why == WhyClosed::Guarded || why == WhyClosed::Sealed || why == WhyClosed::Passed;
+            notes.push_back("It could not be read: what is in it is not counted." + (told ? " " + what_opens({why}, true) : ""));
         }
         else view->note_unreadable(node, notes);
         note_disks(*view, node, notes);
@@ -1906,12 +1889,14 @@ void Service::register_operations(Registry& r) {
     r.add({.id = "getUnreadable", .method = "GET", .path = "/api/v1/unreadable",
            .summary = "The directories below a path that could not be read, and why",
            .description = "What is in them is in no sum, so the answers can add up to less than the disk holds. `reason` is what the system says "
-                          "when the directory is opened now; `readable now` means a new scan will count it. Every snapshot tells their number as "
+                          "when the directory is opened now; `readable now` means a new scan will count it. `why` is one of: rights (of the system or of "
+                          "another user), guarded (macOS wants Full Disk Access), sealed (macOS lets no program in), failed (a fault), passed (it can be "
+                          "read now, or is gone). Every snapshot tells their number as "
                           "`unreadable_directories`.",
            .keywords = {"denied", "permission", "permissions", "access", "forbidden", "protected", "missing", "skipped", "rights", "closed", "incomplete"},
            .params = {path, limit(50)},
            .result = object({{"path", type("string")}, {"count", type("integer")},
-                             {"directories", list_of(object({{"path", type("string")}, {"reason", type("string")}}))}, {"other", type("integer")},
+                             {"directories", list_of(object({{"path", type("string")}, {"why", type("string")}, {"reason", type("string")}}))}, {"other", type("integer")},
                              {"notes", list_of(type("string"))}, {"snapshot", snapshot_schema()}}),
            .run = [s](const json& a, const Progress&) { return s->unreadable(a); }});
 

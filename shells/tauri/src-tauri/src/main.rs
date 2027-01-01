@@ -687,6 +687,17 @@ async fn get_trash(volume: String, state: tauri::State<'_, AppState>) -> Result<
     }).await
 }
 
+/// The folders that the scan could not list, and why.
+#[tauri::command]
+async fn get_closed(volume: String, max_folders: u32, state: tauri::State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let volume = state.volume(&volume)?;
+    blocking(move || {      // opens each of them
+        let vm = volume.shown(None)?;
+        let answer = serde_json::from_str(&ffi::read_owned_c_str(unsafe { ffi::wtng_vm_closed(vm.handle_const(), max_folders) })).map_err(|e| e.to_string())?;
+        Ok(with_snapshot(answer, &vm))
+    }).await
+}
+
 /// The disk of the snapshot: its size, swap, and what no scan sees.
 #[tauri::command]
 async fn get_space(volume: String, state: tauri::State<'_, AppState>) -> Result<serde_json::Value, String> {
@@ -1220,6 +1231,7 @@ fn main() {
             get_spent,
             get_about,
             get_trash,
+            get_closed,
             get_space,
             get_growth,
             move_to_trash,
@@ -1709,6 +1721,8 @@ mod tests {
             assert!(get_about(v(), row.node_id, unknown, None, app.state()).await.is_err());
             assert_eq!(get_growth(v(), GrowthArgs { since: 0, node: second.root_id, max_places: 5, max_files: 5 }, None, app.state()).await.unwrap()["snapshot"], second.snapshot);
             assert_eq!(get_trash(v(), app.state()).await.unwrap()["snapshot"], second.snapshot);
+            let closed = get_closed(v(), 10, app.state()).await.unwrap();
+            assert_eq!((&closed["snapshot"], &closed["count"], &closed["folders"]), (&second.snapshot.into(), &0.into(), &serde_json::json!([])), "{closed}");
         });
         // A node that is not there opens nothing.
         let open = || rows(&volume).len();
@@ -1932,7 +1946,7 @@ mod tests {
                                     let _ = get_about(v, node, period(), seen, app.state()).await;
                                 }
                                 13 => { let _ = get_growth(v, GrowthArgs { since: now - 86400, node, max_places: 20, max_files: 20 }, seen, app.state()).await; }
-                                14 => { get_trash(v, app.state()).await.unwrap(); }
+                                14 => { get_trash(v.clone(), app.state()).await.unwrap(); get_closed(v, 5, app.state()).await.unwrap(); }
                                 15 => { let _ = get_space(v, app.state()).await; }
                                 16 => { assert!(move_to_trash(v, node, "/not/what/was/seen".into(), seen, app.state()).await.is_err()); }
                                 17 => for r in largest_children(v.clone(), node, 10, seen, app.state()).await.unwrap_or_default() { assert_eq!(r.parent_id, node); },

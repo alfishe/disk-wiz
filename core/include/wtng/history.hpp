@@ -5,6 +5,7 @@
 #pragma once
 
 #include "wtng/classify.hpp"
+#include "wtng/closed.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -24,6 +25,9 @@ struct HistoryPoint {
     std::int64_t taken = 0;     // Unix time of the snapshot
     std::string backend;
     std::optional<std::uint64_t> unreadable;    // directories that the scan could not list; not in older points
+    // Those directories and why, by path. make_point() leaves it empty, as it reads no disk; not in points of before
+    // 0.1.5. No more than kMaxClosed: `unreadable` is the number of all.
+    std::vector<ClosedFolder> closed;
     std::uint64_t smallest = 0; // directories below this size are not in `directories`
     std::map<std::string, std::uint64_t> categories;    // id -> allocated bytes
     // Allocated bytes by the path below the root, components joined by '/'; the root is "". If a
@@ -36,6 +40,7 @@ struct HistoryPoint {
 
 // The version of the file of a state, which is in it and in the name of its folder. A file of another one is not read.
 inline constexpr int kHistoryVersion = 2;
+inline constexpr std::size_t kMaxClosed = 5000;
 
 // The text of a file; nothing if it is damaged or of another version.
 std::optional<HistoryPoint> parse_point(const std::string& text);

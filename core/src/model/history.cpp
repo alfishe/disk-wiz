@@ -223,6 +223,13 @@ bool History::save(const HistoryPoint& p) const {
                        {"categories", p.categories}, {"directories", std::move(directories)},
                        {"smallest_file", p.smallest_file}, {"files", std::move(files)}};
     if (p.unreadable) file["unreadable"] = *p.unreadable;
+    if (!p.closed.empty()) {
+        json& closed = file["closed"] = json::array();
+        for (const ClosedFolder& c : p.closed) {
+            if (closed.size() == kMaxClosed) break;
+            closed.push_back({c.key, id_of(c.why)});
+        }
+    }
     std::lock_guard<std::mutex> lock(mu_);
     const fs::path place = place_of(p.root);
     std::error_code ec;
@@ -301,6 +308,12 @@ std::optional<HistoryPoint> parse_point(const std::string& text) {
         p.taken = static_cast<std::int64_t>(whole_number(file.at("taken")));
         p.backend = file.at("backend").get<std::string>();
         if (file.contains("unreadable")) p.unreadable = whole_number(file.at("unreadable"));
+        if (file.contains("closed")) {
+            for (const json& c : file.at("closed")) {
+                // A reason that a later version may have is no damage.
+                p.closed.push_back({c.at(0).get<std::string>(), why_closed_by_id(c.at(1).get<std::string>()).value_or(WhyClosed::Failed)});
+            }
+        }
         p.smallest = whole_number(file.at("smallest"));
         for (const auto& [id, size] : file.at("categories").items()) p.categories[id] = whole_number(size);
         for (const json& d : file.at("directories")) p.directories[d.at(0).get<std::string>()] = whole_number(d.at(1));
@@ -511,7 +524,9 @@ std::optional<ChangesSince> changes_since(const History& history, const FileStor
 Kept remember(const History& history, const FileStoreEpoch& ep, const Labels& labels) {
     if (ep.node_count() == 0 || ep.location().empty() || ep.taken() <= 0) return Kept::Failed;
     if (!history.wants(ep.location(), ep.taken())) return Kept::Known;
-    return history.save(make_point(ep, labels, ep.location(), ep.taken(), ep.backend())) ? Kept::Added : Kept::Failed;
+    HistoryPoint point = make_point(ep, labels, ep.location(), ep.taken(), ep.backend());
+    point.closed = closed_folders(ep);
+    return history.save(point) ? Kept::Added : Kept::Failed;
 }
 
 NodeId find_change(const FileStoreEpoch& ep, const SizeChange& c) {

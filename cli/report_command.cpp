@@ -4,6 +4,7 @@
 
 #include "wtng/classify.hpp"
 #include "wtng/cleanup.hpp"
+#include "wtng/closed.hpp"
 #include "wtng/daily.hpp"
 #include "wtng/disk_space.hpp"
 #include "wtng/fs_entry.hpp"
@@ -131,6 +132,7 @@ struct Report {
     std::int64_t taken = 0, since = 0, compared_with = 0;     // the last: 0 if there are no earlier sizes
     bool late = false, other_backend = false, kept_daily = false;
     std::uint64_t files = 0, unreadable = 0;
+    std::vector<wtng::ClosedFolder> closed;     // the unreadable ones and why
     std::optional<wtng::DiskSpace> space;
     std::vector<wtng::Hidden> hidden;
     std::int64_t grown = 0;                     // all of it, since `compared_with`
@@ -148,6 +150,11 @@ struct Report {
     }
 };
 
+// Of a path below the root, as the history has it.
+std::string on_disk(const std::string& root, const std::string& key) {
+    return key.empty() ? root : wtng::to_utf8((wtng::utf8_path(root) / wtng::utf8_path(key)).make_preferred());
+}
+
 Report make_report(const Asked& asked, const wtng::FileStoreEpoch& ep, const wtng::ScanStats& stats) {
     const wtng::Labels labels = wtng::classify(ep);
     const std::int64_t now = std::time(nullptr);
@@ -162,6 +169,7 @@ Report make_report(const Asked& asked, const wtng::FileStoreEpoch& ep, const wtn
     r.since = now - asked.period;
     r.files = ep.subtree_allocated(ep.root());
     r.unreadable = wtng::unreadable_folders(ep).size();
+    r.closed = wtng::closed_folders(ep);
     r.space = wtng::disk_space(asked.root);
     if (r.space && r.space->whole) r.hidden = wtng::hidden_on_disk(asked.root, ep.backend().starts_with("ntfs-mft"));
     const auto daily = wtng::daily_of_the_user(true).roots();
@@ -225,6 +233,22 @@ void print(const char* title, const std::vector<Report::Line>& lines, bool signs
     }
 }
 
+void print_closed(const Report& r, wtng::WhyClosed why, std::size_t top) {
+    std::vector<std::string> keys;
+    for (const wtng::ClosedFolder& c : r.closed) if (c.why == why) keys.push_back(c.key);
+    if (keys.empty()) return;
+    std::printf("  %zu: %s\n", keys.size(), std::string(wtng::in_words(why)).c_str());
+    const std::vector<wtng::ClosedPlace> places = wtng::places_of(keys, top);
+    std::size_t told = 0;
+    for (std::size_t i = 0; i < std::min(places.size(), top); ++i) {
+        const std::string path = printable(on_disk(r.root, places[i].key));
+        if (places[i].itself) std::printf("    %s\n", path.c_str());
+        else std::printf("    %zu in %s\n", places[i].count, path.c_str());
+        told += places[i].count;
+    }
+    if (told < keys.size()) std::printf("    and %zu more, which --json lists\n", keys.size() - told);
+}
+
 void print(const Report& r, const Asked& asked) {
     std::printf("%s", printable(r.root).c_str());
     if (r.space) {
@@ -266,10 +290,9 @@ void print(const Report& r, const Asked& asked) {
         if (r.unnamed() > r.space->total / 100) std::printf("  %s that nobody names: folders that could not be read, snapshots, the file system itself\n", human(r.unnamed()).c_str());
     }
     if (r.unreadable) {
-        std::printf("\n%llu folders could not be read, and what is in them is not counted.\n", static_cast<unsigned long long>(r.unreadable));
-#if defined(__APPLE__)
-        std::printf("On macOS the program that starts this one needs Full Disk Access (System Settings, Privacy & Security).\n");
-#endif
+        std::printf("\n%llu folder%s could not be read, and what is in %s is not counted.\n", static_cast<unsigned long long>(r.unreadable),
+                    r.unreadable == 1 ? "" : "s", r.unreadable == 1 ? "it" : "them");
+        for (std::size_t why = 0; why < wtng::kWhyClosedCount; ++why) print_closed(r, static_cast<wtng::WhyClosed>(why), asked.top);
     }
     if (!r.kept_daily) std::printf("\nTo have sizes of every day to compare with: wtng-cli daily on \"%s\"\n", printable(r.root).c_str());
 }
@@ -299,6 +322,9 @@ std::string to_json(const Report& r, const Asked& asked) {
         places.push_back({{"path", p.path}, {"what", wtng::id_of(p.place.what)}, {"allocated", p.place.bytes}, {"files", p.place.files}, {"whole", p.place.whole},
                           {"safe", p.place.safe}, {"has_data", p.place.has_data}, {"reason", wtng::reason_of(p.place)}});
     }
+    json closed = json::array();
+    for (const wtng::ClosedFolder& c : r.closed) closed.push_back({{"path", on_disk(r.root, c.key)}, {"reason", wtng::id_of(c.why)}});
+    out["closed"] = std::move(closed);
     out["written"] = {{"allocated", r.written_bytes}, {"applications", std::move(applications)}, {"files", std::move(files)}};
     out["cleanup"] = {{"safe", r.safe_bytes}, {"look", r.look_bytes}, {"places", std::move(places)}};
     return out.dump(1, ' ', false, json::error_handler_t::replace);     // a name need not be UTF-8

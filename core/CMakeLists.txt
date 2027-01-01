@@ -18,6 +18,7 @@ set(WTNG_CORE_SOURCES
   src/query/period.cpp
   src/query/insights.cpp
   src/query/about.cpp
+  src/model/closed.cpp           # the folders that could not be listed, and why
   src/model/coverage.cpp          # how much of a disk the rules name
   src/query/search.cpp
   src/query/sort.cpp

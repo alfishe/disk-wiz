@@ -87,6 +87,7 @@ void InsightsView::start() {
             const wtng::ViewModel all(epoch, labels);
             for (std::size_t g = 0; g < result_.rows.size(); ++g) result_.rows[g] = all.insight(kTypes[g]);
             result_.unreadable = wtng::unreadable_folders(*epoch);
+            result_.reasons = wtng::reasons_now(*epoch, result_.unreadable);
             result_.epoch = epoch;
         } catch (...) {                                       // no memory: said below
         }
@@ -129,7 +130,14 @@ void InsightsView::show_result() {
             const wtng::NodeId node = r.unreadable[std::size_t(i)];
             auto* row = new QTreeWidgetItem(closed, {shown_path(wtng::place_on_disk(*r.epoch, node))});
             row->setData(Name, kPathRole, QByteArray::fromStdString(r.epoch->path_of(node)));
-            row->setToolTip(Name, plain_tip(row->text(Name)));
+            QString why;
+            if (std::size_t(i) < r.reasons.size()) {
+                why = to_text(wtng::in_words(r.reasons[std::size_t(i)], true));
+                why[0] = why[0].toUpper();
+                row->setData(Name, ToldRow::Words, why);
+                row->setData(Name, Qt::AccessibleTextRole, row->text(Name) + ", " + why);
+            }
+            row->setToolTip(Name, plain_tip(row->text(Name) + (why.isEmpty() ? "" : '\n' + why)));
         }
         if (count > kMostFolders) new QTreeWidgetItem(closed, {QString("and %1 more").arg(locale.toString(count - kMostFolders))});
         closed_->show();

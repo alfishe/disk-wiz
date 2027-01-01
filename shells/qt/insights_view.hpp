@@ -1,6 +1,7 @@
 // "Insights": the files by age, size, kind and extension, and the folders that could not be read (doc 19 section 4).
 #pragma once
 
+#include "wtng/closed.hpp"
 #include "wtng/viewmodel.hpp"
 
 #include <QLabel>
@@ -42,6 +43,7 @@ private:
         wtng::EpochPtr epoch;                       // none: it could not be worked out
         std::array<std::vector<wtng::CategoryStat>, Unreadable> rows;
         std::vector<wtng::NodeId> unreadable;
+        std::vector<wtng::WhyClosed> reasons;       // of each; none if nobody knows where the folders are
     };
     void start();
 

@@ -1,14 +1,17 @@
 import React from 'react';
 import { press } from './keys';
-import type { InsightPanel } from '../types';
+import ClosedCard from './ClosedCard';
+import type { Closed, InsightPanel } from '../types';
 
 interface Props {
   panels: InsightPanel[];
   insightsSub: string;
+  closed?: Closed;
+  onFolder?: (node: number, snapshot: number) => void;
   onCtx?: (e: React.MouseEvent, label: string, cardTitle: string, query?: string) => void;
 }
 
-const InsightsView: React.FC<Props> = ({ panels, onCtx }) => {
+const InsightsView: React.FC<Props> = ({ panels, closed, onFolder, onCtx }) => {
   const [hovered, setHovered] = React.useState<string | null>(null);
 
   return (
@@ -86,6 +89,7 @@ const InsightsView: React.FC<Props> = ({ panels, onCtx }) => {
           </div>
         </div>
       ))}
+      {closed && closed.count > 0 && onFolder && <ClosedCard closed={closed} onFolder={onFolder} />}
     </div>
   );
 };

@@ -24,7 +24,7 @@ DiskWiz answers the question about the **change**:
   leftovers look like, and no list of the largest files shows them.
 - **What grew and what was deleted** between two days, if you let it keep the sizes every day.
 - **What a scan cannot see**, by name: the trash, swap, local snapshots, room reserved for growing files, folders that
-  could not be read. The sums are not silently short.
+  could not be read, with what would open them. The sums are not silently short.
 
 It runs on **macOS, Linux and Windows** with a scanner of its own for each (the NTFS file table on Windows, fast
 walkers on macOS and Linux), and brings an earlier scan up to date from the change journal of the system (FSEvents,
@@ -37,7 +37,8 @@ in words what the selected row is, where most of it lies and what happened to it
 
 ![Folders opened level by level, and what the selected one is](assets/folders.png)
 
-**Insights** sort the whole disk by kind of data, age, extension and size, with a treemap below. The
+**Insights** sort the whole disk by kind of data, age, extension and size, with a treemap below, and list
+the folders that could not be read with what would open them. The
 right button on a tile leads to its place in the tree or to the list of its files.
 
 ![Insights: by category, age, extension and size](assets/insights.png)

@@ -36,7 +36,7 @@ typedef struct wtng_scan_result {
     char     backend[32];   /* e.g. "ntfs-mft", "generic-walk", "cache" */
 } wtng_scan_result;
 
-/* Library version string, e.g. "0.1.4". */
+/* Library version string, e.g. "0.1.5". */
 WTNG_API const char* wtng_version(void);
 
 /* Create / destroy a session. Returns NULL on allocation failure. */
@@ -51,7 +51,7 @@ typedef void (*wtng_progress_cb)(uint32_t current, uint32_t total, const char* m
  * thread-safe: guard each one yourself. The exception are the calls that may take long and
  * read only what never changes in a view. They may run beside each other and beside any other
  * call on the same view but wtng_vm_destroy(), so do not hold your lock for them:
- *   wtng_vm_insight_*(), wtng_vm_spent(), wtng_vm_about(), wtng_vm_trash(), wtng_vm_space(), wtng_vm_growth(),
+ *   wtng_vm_insight_*(), wtng_vm_spent(), wtng_vm_about(), wtng_vm_trash(), wtng_vm_closed(), wtng_vm_space(), wtng_vm_growth(),
  *   wtng_vm_remember(), wtng_vm_find(), wtng_vm_treemap(), wtng_vm_snapshot(), wtng_vm_node_*().
  * Insights, spent, trash, growth, remember and a search by category or application may wait, once
  * for each view, until every file has its category: seconds for millions of files. */
@@ -457,6 +457,15 @@ WTNG_API char* wtng_vm_about(const wtng_viewmodel* vm, const char* history_dir_u
  *   {"bytes", "files", "complete", "bins": [{"node", "path", "bytes", "files", "complete"}]}
  * "complete" is false if a part could not be read.  Caller frees with wtng_free_string(). */
 WTNG_API char* wtng_vm_trash(const wtng_viewmodel* vm);
+
+/* The folders that the scan could not list, and why:
+ *   {"count", "reasons": [{"id", "count", "text"}], "folders": [{"node", "path", "reason"}]}
+ * "count": of all; "folders": no more than max_folders of them, by place in the tree, "path" as it is on the disk.
+ * "id" and "reason": "rights" (of the system or of another user), "guarded" (macOS wants Full Disk Access),
+ * "sealed" (macOS lets no program in), "failed" (a fault), "passed" (it opens now, or is gone).  "text" says in
+ * English what that means and what opens them.  "reasons" are in this order, only those that there are.
+ * Opens every such folder when it is called, so ask from a thread that may wait.  Caller frees with wtng_free_string(). */
+WTNG_API char* wtng_vm_closed(const wtng_viewmodel* vm, uint32_t max_folders);
 
 /* The disk that holds the snapshot, as it is now, and what is on it besides the files:
  *   {"total", "free", "files", "whole", "unseen", "hidden": ["..."], "unseen_named",

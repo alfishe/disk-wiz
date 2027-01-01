@@ -4,6 +4,7 @@ import type {
   TreeNode, FileItem, Volume, MapTile,
   InsightPanel, InsightRow, TreeGridRow,
   NodeCat, TreeSort, NodeRef,
+  Closed,
 } from './types';
 import { tilesOf, type Tile, type Treemap } from './tiles';
 import { SORT, SORT_TEXT } from './types';
@@ -120,6 +121,7 @@ export default function App() {
   const [tmGenH, setTmGenH] = useState(120);
   const [zoomNodeId, setZoomNodeId] = useState<number>(0);
   const [realInsightsPanels, setRealInsightsPanels] = useState<InsightPanel[]>([]);
+  const [closed, setClosed] = useState<Closed>();
   const [searchBytes, setSearchBytes] = useState(0);
   const [realSearchFoot, setRealSearchFoot] = useState<string>('0 files · 0 GB');
   const [searchLoading, setSearchLoading] = useState(false);
@@ -561,6 +563,13 @@ Added: ${dateText(n.added_unix)}${n.is_dir ? '' : `\nCategory: ${CAT_LABEL[cat]}
       setRealInsightsPanels(panels);
     } catch (e) {
       toast('The insights could not be read: ' + e);
+    }
+    // By itself: it opens each of the folders, and the panels do not wait for that.
+    try {
+      const answer = await ask<Closed | null>('get_closed', { maxFolders: 1000 });
+      setClosed(answer?.count ? answer : undefined);
+    } catch {
+      setClosed(undefined);       // what is wrong was told above
     }
   }
 
@@ -1872,7 +1881,9 @@ Modified: ${modifiedText}`,
                       ))}
 
                     {S.proView === 'insights' && (
-                      <InsightsView panels={insightsPanels} insightsSub={`${insightsPanels.length} ways to slice ${formatSize(total)}`} onCtx={openInsightsCtx} />
+                      <InsightsView panels={insightsPanels} insightsSub={`${insightsPanels.length} ways to slice ${formatSize(total)}`} onCtx={openInsightsCtx}
+                        closed={USE_MOCK ? undefined : closed}
+                        onFolder={(node_id, snapshot) => { void selectRealNode({ node_id, snapshot }, true); st({ proView: 'tree' }); }} />
                     )}
 
                     {isBlocked && (
